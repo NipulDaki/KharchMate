@@ -62,4 +62,30 @@ void main() {
     expect(adService.isAdFree, isTrue);
     expect(adService.isAppOpenAdAvailable, isFalse);
   });
+
+  test('shouldAllowTestAds disables test ads in production release mode', () {
+    const prodConfig = AppConfig(environment: AppEnvironment.production);
+    const devConfig = AppConfig(environment: AppEnvironment.development);
+    const stagingConfig = AppConfig(environment: AppEnvironment.staging);
+
+    expect(
+      AdService.shouldAllowTestAds(appConfig: prodConfig, isDebugMode: false),
+      isFalse,
+    );
+    expect(
+      AdService.shouldAllowTestAds(appConfig: prodConfig, isDebugMode: true),
+      isTrue,
+    );
+    expect(
+      AdService.shouldAllowTestAds(appConfig: devConfig, isDebugMode: false),
+      isTrue,
+    );
+    expect(
+      AdService.shouldAllowTestAds(
+        appConfig: stagingConfig,
+        isDebugMode: false,
+      ),
+      isTrue,
+    );
+  });
 }

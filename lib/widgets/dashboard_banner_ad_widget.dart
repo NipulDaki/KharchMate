@@ -71,7 +71,8 @@ class _DashboardBannerAdWidgetState extends State<DashboardBannerAdWidget> {
               _bannerAd = null;
             });
           }
-          if (adUnitId != _adService!.appConfig.testBannerAdUnitId) {
+          if (_adService!.allowTestAds &&
+              adUnitId != _adService!.appConfig.testBannerAdUnitId) {
             _loadBanner(overrideAdUnitId: _adService!.appConfig.testBannerAdUnitId);
           }
         },

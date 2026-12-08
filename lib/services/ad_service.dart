@@ -64,6 +64,20 @@ class AdService {
     }
   }
 
+  /// Returns whether test device configuration and test ad unit fallbacks
+  /// should be used for the given environment and build mode.
+  @visibleForTesting
+  static bool shouldAllowTestAds({
+    required AppConfig appConfig,
+    bool isDebugMode = kDebugMode,
+  }) {
+    return isDebugMode || !appConfig.isProduction;
+  }
+
+  /// Whether test device configuration and test ad unit fallbacks are allowed.
+  /// Disabled in production release builds so only real ad inventory is requested.
+  bool get allowTestAds => shouldAllowTestAds(appConfig: appConfig);
+
   /// Initialize AdMob SDK and restore stored ad-free status.
   Future<void> init() async {
     // 1. Restore saved ad-free expiration timestamp first
@@ -73,14 +87,17 @@ class AdService {
     try {
       await MobileAds.instance.initialize();
 
-      // Configure test device IDs so test ads are allowed on physical testing devices
-      await MobileAds.instance.updateRequestConfiguration(
-        RequestConfiguration(
-          testDeviceIds: [
-            'BC529CCD929EBB70806A5186108A7998', // Physical testing device
-          ],
-        ),
-      );
+      // Configure test device IDs only outside production release builds so
+      // live store builds send real ad requests for app-ads.txt verification.
+      if (allowTestAds) {
+        await MobileAds.instance.updateRequestConfiguration(
+          RequestConfiguration(
+            testDeviceIds: [
+              'BC529CCD929EBB70806A5186108A7998', // Physical testing device
+            ],
+          ),
+        );
+      }
 
       // Preload App Open ad and Rewarded Video ad
       loadAppOpenAd();
@@ -224,7 +241,7 @@ class AdService {
           },
           onAdFailedToLoad: (error) {
             debugPrint('Rewarded ad ($adUnitId) failed to load: ${error.message}');
-            if (adUnitId != appConfig.testRewardedAdUnitId) {
+            if (allowTestAds && adUnitId != appConfig.testRewardedAdUnitId) {
               loadRewardedAd(
                 overrideAdUnitId: appConfig.testRewardedAdUnitId,
                 onLoaded: onLoaded,
@@ -395,8 +412,8 @@ class AdService {
               'AppOpenAd ($adUnitId) failed to load: ${error.message} (code: ${error.code})',
             );
 
-            // Fallback to Google test AppOpenAd unit if configured ad unit failed (e.g. 403 or code 3)
-            if (adUnitId != appConfig.testAppOpenAdUnitId) {
+            // Fallback to Google test AppOpenAd unit outside production release builds
+            if (allowTestAds && adUnitId != appConfig.testAppOpenAdUnitId) {
               debugPrint(
                 'Retrying AppOpenAd with Google test unit: ${appConfig.testAppOpenAdUnitId}',
               );

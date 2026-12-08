@@ -28,22 +28,23 @@ void main() {
       expect(updateService.isUpdateInProgress, isFalse);
     });
 
-    test('checkForImmediateUpdate gracefully returns null on host platform',
-        () async {
-      // In host test environment (macOS), Platform.isAndroid is false
-      final result = await updateService.checkForImmediateUpdate();
-      expect(result, isNull);
-      expect(updateService.isUpdateInProgress, isFalse);
-    });
+    test(
+      'checkForImmediateUpdate gracefully returns null on host platform',
+      () async {
+        // In host test environment (macOS), Platform.isAndroid is false
+        final result = await updateService.checkForImmediateUpdate();
+        expect(result, isNull);
+        expect(updateService.isUpdateInProgress, isFalse);
+      },
+    );
 
-    test('resumeUpdateIfInProgress gracefully completes on host platform',
-        () async {
-      await expectLater(
-        updateService.resumeUpdateIfInProgress(),
-        completes,
-      );
-      expect(updateService.isUpdateInProgress, isFalse);
-    });
+    test(
+      'resumeUpdateIfInProgress gracefully completes on host platform',
+      () async {
+        await expectLater(updateService.resumeUpdateIfInProgress(), completes);
+        expect(updateService.isUpdateInProgress, isFalse);
+      },
+    );
 
     test('performImmediateUpdate returns failed on host platform', () async {
       final result = await updateService.performImmediateUpdate();
@@ -55,8 +56,10 @@ void main() {
       final marketUri = Uri.parse(AppUpdateService.playStoreMarketUrl);
       expect(marketUri.scheme, equals('market'));
       expect(marketUri.host, equals('details'));
-      expect(marketUri.queryParameters['id'],
-          equals('com.nipuldaki.kharchamate'));
+      expect(
+        marketUri.queryParameters['id'],
+        equals('com.nipuldaki.kharchamate'),
+      );
 
       final webUri = Uri.parse(AppUpdateService.playStoreUrl);
       expect(webUri.scheme, equals('https'));
@@ -68,11 +71,7 @@ void main() {
   group('ForceUpdateDialog Widget Tests', () {
     testWidgets('renders dialog content and action buttons', (tester) async {
       await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: ForceUpdateDialog(),
-          ),
-        ),
+        const MaterialApp(home: Scaffold(body: ForceUpdateDialog())),
       );
 
       expect(find.text('Update Required'), findsOneWidget);
