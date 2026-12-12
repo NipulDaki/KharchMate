@@ -20,7 +20,7 @@ if (file("google-services.json").exists()) {
 android {
     namespace = "com.nipuldaki.kharchamate"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    ndkVersion = "29.0.14033849"
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
