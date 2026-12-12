@@ -507,6 +507,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       color: AppColors.dividerColor,
                     ),
 
+                    // 2b. Monthly Budgets -> Opens Budget Screen!
+                    _buildSettingsTile(
+                      icon: Icons.pie_chart_outline_rounded,
+                      title: 'Monthly Budgets',
+                      subtitle: 'Set overall & category spending limits',
+                      onTap: () {
+                        context.push(AppRoutes.budget.path);
+                      },
+                    ),
+                    const Divider(
+                      height: 1,
+                      indent: 64,
+                      color: AppColors.dividerColor,
+                    ),
+
+                    // 2c. Recurring & Bills -> Opens Recurring Screen!
+                    _buildSettingsTile(
+                      icon: Icons.event_repeat_rounded,
+                      title: 'Recurring & Bills',
+                      subtitle: 'Salary, Rent, EMI, Wi-Fi & OTT schedules',
+                      onTap: () {
+                        context.push(AppRoutes.recurringTransactions.path);
+                      },
+                    ),
+                    const Divider(
+                      height: 1,
+                      indent: 64,
+                      color: AppColors.dividerColor,
+                    ),
+
                     // 3. Notifications & Reminders
                     _buildSettingsTile(
                       icon: Icons.notifications_none_rounded,

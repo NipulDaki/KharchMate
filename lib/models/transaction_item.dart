@@ -81,6 +81,7 @@ class TransactionItem {
     DateTime? date,
     String? note,
     String? receiptImagePath,
+    bool clearReceiptImage = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -97,7 +98,8 @@ class TransactionItem {
       paymentMethodName: paymentMethodName ?? this.paymentMethodName,
       date: date ?? this.date,
       note: note ?? this.note,
-      receiptImagePath: receiptImagePath ?? this.receiptImagePath,
+      receiptImagePath:
+          clearReceiptImage ? null : (receiptImagePath ?? this.receiptImagePath),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

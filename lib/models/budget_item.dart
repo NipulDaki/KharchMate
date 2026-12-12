@@ -64,15 +64,21 @@ class BudgetItem {
 
   double get remainingAmount => (amountLimit - spentAmount).clamp(0.0, double.infinity);
 
+  double get overspentAmount =>
+      spentAmount > amountLimit ? spentAmount - amountLimit : 0.0;
+
+  double get rawSpentRatio => amountLimit <= 0 ? 0.0 : spentAmount / amountLimit;
+
   double get spentPercentage {
     if (amountLimit <= 0) return 0.0;
     return (spentAmount / amountLimit).clamp(0.0, 1.0);
   }
 
-  int get spentPercentageInt => (spentPercentage * 100).round();
+  int get spentPercentageInt => (rawSpentRatio * 100).round();
 
-  bool get isNearLimit => spentPercentage >= 0.8 && spentPercentage < 1.0;
+  bool get isNearLimit => rawSpentRatio >= 0.8 && rawSpentRatio < 1.0;
   bool get isExceeded => spentAmount > amountLimit;
+  bool get isAtOrOverLimit => amountLimit > 0 && spentAmount >= amountLimit;
 
   String formattedLimit({String symbol = '₹'}) {
     return CurrencyHelper.formatAmount(amountLimit, symbol: symbol);

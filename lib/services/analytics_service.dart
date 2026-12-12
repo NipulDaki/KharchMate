@@ -211,6 +211,21 @@ class AnalyticsService {
   }
 
   // ===========================================================================
+  // EVENT 13: Bill Scanned
+  // ===========================================================================
+  Future<void> logBillScanned({
+    required String source,
+    required bool success,
+    required bool categoryMatched,
+  }) async {
+    await _logEvent('bill_scanned', {
+      'source': source,
+      'success': success.toString(),
+      'category_matched': categoryMatched.toString(),
+    });
+  }
+
+  // ===========================================================================
   // Ad Impression & Revenue Tracking (ILR - Impression-Level Ad Revenue)
   // ===========================================================================
   Future<void> logAdImpression({

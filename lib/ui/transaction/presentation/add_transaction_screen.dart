@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -8,15 +9,21 @@ import 'package:kharch_mate/enum/payment_mode.dart';
 import 'package:kharch_mate/extension/theme_extension.dart';
 import 'package:kharch_mate/helper/coach_mark_helper.dart';
 import 'package:kharch_mate/models/category.dart';
+import 'package:kharch_mate/models/recurring_transaction.dart';
+import 'package:kharch_mate/models/scanned_bill_data.dart';
 import 'package:kharch_mate/models/transaction_item.dart';
 import 'package:kharch_mate/models/user_profile.dart';
 import 'package:kharch_mate/resources/app_colors.dart';
 import 'package:kharch_mate/resources/app_dimension.dart';
 import 'package:kharch_mate/router/app_routes.dart';
 import 'package:kharch_mate/services/analytics_service.dart';
+import 'package:kharch_mate/services/bill_scanner_service.dart';
+import 'package:kharch_mate/services/budget_alert_service.dart';
 import 'package:kharch_mate/services/database_service.dart';
 import 'package:kharch_mate/services/secure_storage_service.dart';
 import 'package:kharch_mate/widgets/app_text_button.dart';
+import 'package:kharch_mate/widgets/dashboard_banner_ad_widget.dart';
+import 'package:kharch_mate/widgets/receipt_preview_dialog.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 
 class AddTransactionScreen extends StatefulWidget {
@@ -32,10 +39,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _amountController = TextEditingController();
   final TextEditingController _noteController = TextEditingController();
+  final TextEditingController _recurringTitleController =
+      TextEditingController();
   final FocusNode _amountFocusNode = FocusNode();
   final FocusNode _noteFocusNode = FocusNode();
 
   late final DatabaseService _dbService;
+  late final BillScannerService _billScannerService;
 
   bool get isEditing => widget.initialTransaction != null;
 
@@ -49,6 +59,16 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _isScanningBill = false;
+  String? _receiptImagePath;
+  String? _scanBannerMessage;
+  bool _scanCategoryMissing = false;
+  String? _suggestedCategoryName;
+  String? _suggestedCategoryIcon;
+  bool _isRecurring = false;
+  RecurringFrequency _recurringFrequency = RecurringFrequency.monthly;
+  bool _recurringAutoLog = true;
+  bool _recurringReminder = true;
   String? _categoryError;
   String? _paymentMethodError;
 
@@ -63,6 +83,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   void initState() {
     super.initState();
     _dbService = serviceLocator<DatabaseService>();
+    _billScannerService = serviceLocator.isRegistered<BillScannerService>()
+        ? serviceLocator<BillScannerService>()
+        : BillScannerService();
     if (widget.initialTransaction != null) {
       final tx = widget.initialTransaction!;
       _selectedType = tx.type;
@@ -71,6 +94,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       );
       _selectedDate = tx.date;
       _noteController.text = tx.note ?? '';
+      _receiptImagePath = tx.receiptImagePath;
       if (tx.paymentMethodName != null) {
         _selectedPaymentMode = PaymentMode.fromString(tx.paymentMethodName!);
       }
@@ -158,6 +182,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     CoachMarkHelper.dismissActiveTutorial();
     _amountController.dispose();
     _noteController.dispose();
+    _recurringTitleController.dispose();
     _amountFocusNode.dispose();
     _noteFocusNode.dispose();
     _userProfileSubscription?.cancel();
@@ -238,6 +263,300 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     _noteFocusNode.unfocus();
   }
 
+  Future<void> _showScanSourceSheet() async {
+    _unfocusInputs();
+    if (_isScanningBill) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.colors.cardBackground,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: AppDimens.dimen20,
+                horizontal: AppDimens.dimen16,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: AppDimens.dimen40,
+                      height: AppDimens.dimen4,
+                      decoration: BoxDecoration(
+                        color: ctx.colors.cardBorder,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppDimens.dimen16),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppDimens.dimen8,
+                    ),
+                    child: Text(
+                      'Scan Bill or Receipt',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: ctx.colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppDimens.dimen4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppDimens.dimen8,
+                    ),
+                    child: Text(
+                      'Processed 100% on your device. Prefills amount, date, category & note.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: ctx.colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppDimens.dimen14),
+                  ListTile(
+                    leading: Container(
+                      width: AppDimens.dimen40,
+                      height: AppDimens.dimen40,
+                      decoration: BoxDecoration(
+                        color: ctx.colors.primaryBackground,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.camera_alt_rounded,
+                        color: ctx.colors.primary,
+                      ),
+                    ),
+                    title: Text(
+                      'Take Photo',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: ctx.colors.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Capture a bill, receipt, or payslip using camera',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: ctx.colors.textSecondary,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _handleScanBill(BillScanSource.camera);
+                    },
+                  ),
+                  Divider(height: 1, color: ctx.colors.divider),
+                  ListTile(
+                    leading: Container(
+                      width: AppDimens.dimen40,
+                      height: AppDimens.dimen40,
+                      decoration: BoxDecoration(
+                        color: ctx.colors.elevatedSurface,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.photo_library_rounded,
+                        color: ctx.colors.textPrimary,
+                      ),
+                    ),
+                    title: Text(
+                      'Choose from Gallery',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: ctx.colors.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Select an existing bill photo or screenshot',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: ctx.colors.textSecondary,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _handleScanBill(BillScanSource.gallery);
+                    },
+                  ),
+                  // Divider(height: 1, color: ctx.colors.divider),
+                  // ListTile(
+                  //   leading: Container(
+                  //     width: AppDimens.dimen40,
+                  //     height: AppDimens.dimen40,
+                  //     decoration: BoxDecoration(
+                  //       color: ctx.colors.elevatedSurface,
+                  //       shape: BoxShape.circle,
+                  //     ),
+                  //     child: Icon(
+                  //       Icons.picture_as_pdf_rounded,
+                  //       color: ctx.colors.expense,
+                  //     ),
+                  //   ),
+                  //   title: Text(
+                  //   das  'Choose PDF File',
+                  //     style: TextStyle(
+                  //       fontWeight: FontWeight.w600,
+                  //       color: ctx.colors.textPrimary,
+                  //     ),
+                  //   ),
+                  //   subtitle: Text(
+                  //     'Extract details from a PDF bill, invoice, or payslip',
+                  //     style: TextStyle(
+                  //       fontSize: 12,
+                  //       color: ctx.colors.textSecondary,
+                  //     ),
+                  //   ),
+                  //   onTap: () {
+                  //     Navigator.of(ctx).pop();
+                  //     _handleScanBill(BillScanSource.pdf);
+                  //   },
+                  // ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _handleScanBill(BillScanSource source) async {
+    if (_isScanningBill) return;
+    setState(() {
+      _isScanningBill = true;
+      _scanBannerMessage = null;
+    });
+
+    try {
+      final scanned = await _billScannerService.scanBill(source);
+      if (!mounted) return;
+
+      if (scanned == null) {
+        setState(() => _isScanningBill = false);
+        return;
+      }
+
+      await _applyScannedBillData(scanned, source);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isScanningBill = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Unable to scan bill image. Please try again or enter manually.',
+          ),
+          backgroundColor: context.colors.expense,
+        ),
+      );
+    }
+  }
+
+  Future<void> _applyScannedBillData(
+    ScannedBillData scanned,
+    BillScanSource source,
+  ) async {
+    final targetType = scanned.type ?? _selectedType;
+    if (targetType != _selectedType) {
+      setState(() {
+        _selectedType = targetType;
+        _selectedCategory = null;
+        _categoryError = null;
+      });
+      await _loadCategoriesForType(targetType);
+    } else if (_categories.isEmpty) {
+      await _loadCategoriesForType(_selectedType);
+    }
+
+    if (!mounted) return;
+
+    final matchedCategory = _billScannerService.matchCategory(
+      scanned,
+      _categories,
+    );
+
+    setState(() {
+      _isScanningBill = false;
+      if (scanned.imagePath != null) {
+        _receiptImagePath = scanned.imagePath;
+      }
+      if (scanned.amount != null && scanned.amount! > 0) {
+        final amount = scanned.amount!;
+        _amountController.text = amount.toStringAsFixed(
+          amount.truncateToDouble() == amount ? 0 : 2,
+        );
+      }
+      if (scanned.date != null) {
+        _selectedDate = scanned.date!;
+      }
+      if (scanned.paymentMode != null) {
+        _selectedPaymentMode = scanned.paymentMode;
+        _paymentMethodError = null;
+      }
+      if (scanned.merchantOrNote != null &&
+          scanned.merchantOrNote!.trim().isNotEmpty) {
+        _noteController.text = scanned.merchantOrNote!.trim();
+      }
+
+      // Select matched category if present in DB; otherwise leave it empty.
+      _selectedCategory = matchedCategory;
+      _categoryError = null;
+      _suggestedCategoryName = matchedCategory == null
+          ? scanned.suggestedCategoryName
+          : null;
+      _suggestedCategoryIcon = matchedCategory == null
+          ? scanned.suggestedCategoryIcon
+          : null;
+
+      if (scanned.hasUsefulData) {
+        _scanCategoryMissing = matchedCategory == null;
+        _scanBannerMessage = matchedCategory != null
+            ? 'Bill scanned • Category "${matchedCategory.name}" auto-selected'
+            : 'Bill scanned • Category not found, please select one';
+      } else {
+        _scanBannerMessage = null;
+        _scanCategoryMissing = false;
+        _suggestedCategoryName = null;
+        _suggestedCategoryIcon = null;
+      }
+    });
+
+    if (serviceLocator.isRegistered<AnalyticsService>()) {
+      serviceLocator<AnalyticsService>().logBillScanned(
+        source: source.name,
+        success: scanned.hasUsefulData,
+        categoryMatched: matchedCategory != null,
+      );
+    }
+
+    if (!scanned.hasUsefulData && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No clear bill details detected. Please fill in the fields manually.',
+          ),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  void _showReceiptPreviewDialog() {
+    final path = _receiptImagePath;
+    if (path == null) return;
+    showReceiptPreviewDialog(context, imagePath: path);
+  }
+
   void _onTypeChanged(TransactionType newType) {
     if (_selectedType == newType) return;
     _unfocusInputs();
@@ -245,6 +564,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       _selectedType = newType;
       _selectedCategory = null;
       _categoryError = null;
+      _suggestedCategoryName = null;
+      _suggestedCategoryIcon = null;
     });
     _loadCategoriesForType(newType);
   }
@@ -288,15 +609,26 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     }
   }
 
-  Future<void> _openAddCategory() async {
+  Future<void> _openAddCategory({
+    String? suggestedName,
+    String? suggestedIcon,
+  }) async {
     _unfocusInputs();
     final targetCategoryType = _selectedType.isIncome
         ? CategoryType.income
         : CategoryType.expense;
 
+    final extraPayload = suggestedName != null
+        ? <String, dynamic>{
+            'type': targetCategoryType,
+            'name': suggestedName,
+            'icon': ?suggestedIcon,
+          }
+        : targetCategoryType;
+
     final result = await context.push<dynamic>(
       AppRoutes.addCategory.path,
-      extra: targetCategoryType,
+      extra: extraPayload,
     );
 
     if (mounted) {
@@ -309,6 +641,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         setState(() {
           _selectedCategory = result;
           _categoryError = null;
+          _suggestedCategoryName = null;
+          _suggestedCategoryIcon = null;
+          _scanCategoryMissing = false;
         });
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -515,10 +850,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                     child: ListView.separated(
                       shrinkWrap: true,
                       itemCount: _categories.length,
-                      separatorBuilder: (_, _) => Divider(
-                        height: 1,
-                        color: ctx.colors.divider,
-                      ),
+                      separatorBuilder: (_, _) =>
+                          Divider(height: 1, color: ctx.colors.divider),
                       itemBuilder: (context, index) {
                         final cat = _categories[index];
                         final isSelected = _selectedCategory?.id == cat.id;
@@ -721,10 +1054,19 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
           note: _noteController.text.trim().isNotEmpty
               ? _noteController.text.trim()
               : null,
+          receiptImagePath: _receiptImagePath,
+          clearReceiptImage: _receiptImagePath == null,
           updatedAt: now,
         );
 
         await _dbService.updateTransaction(updated);
+        if (serviceLocator.isRegistered<BudgetAlertService>()) {
+          await serviceLocator<BudgetAlertService>()
+              .checkAndNotifyForTransaction(
+                date: _selectedDate,
+                type: _selectedType,
+              );
+        }
 
         if (mounted) {
           setState(() => _isSaving = false);
@@ -746,11 +1088,52 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
           note: _noteController.text.trim().isNotEmpty
               ? _noteController.text.trim()
               : null,
+          receiptImagePath: _receiptImagePath,
           createdAt: now,
           updatedAt: now,
         );
 
         final created = await _dbService.insertTransaction(item);
+        if (_isRecurring) {
+          final customTitle = _recurringTitleController.text.trim();
+          final noteTitle = _noteController.text.trim();
+          final resolvedTitle = customTitle.isNotEmpty
+              ? customTitle
+              : (noteTitle.isNotEmpty ? noteTitle : _selectedCategory!.name);
+          final nextDue = _recurringFrequency.nextDateAfter(
+            _selectedDate,
+            anchorDay: _selectedDate.day,
+          );
+          await _dbService.insertRecurringTransaction(
+            RecurringTransaction(
+              title: resolvedTitle,
+              amount: amount,
+              type: _selectedType,
+              categoryId: _selectedCategory!.id!,
+              categoryName: _selectedCategory!.name,
+              categoryIcon: _selectedCategory!.icon,
+              categoryColor: _selectedCategory!.color,
+              paymentMethodName: _selectedPaymentMode!.displayName,
+              frequency: _recurringFrequency,
+              startDate: _selectedDate,
+              nextDueDate: nextDue,
+              lastLoggedDate: _selectedDate,
+              autoLog: _recurringAutoLog,
+              reminderEnabled: _recurringReminder,
+              isActive: true,
+              note: noteTitle.isNotEmpty ? noteTitle : null,
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+        }
+        if (serviceLocator.isRegistered<BudgetAlertService>()) {
+          await serviceLocator<BudgetAlertService>()
+              .checkAndNotifyForTransaction(
+                date: _selectedDate,
+                type: _selectedType,
+              );
+        }
 
         if (serviceLocator.isRegistered<AnalyticsService>()) {
           final analytics = serviceLocator<AnalyticsService>();
@@ -815,6 +1198,14 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         actions: [
           IconButton(
             icon: Icon(
+              Icons.document_scanner_outlined,
+              color: context.colors.primary,
+            ),
+            tooltip: 'Scan Bill',
+            onPressed: _isScanningBill ? null : _showScanSourceSheet,
+          ),
+          IconButton(
+            icon: Icon(
               Icons.help_outline_rounded,
               color: context.colors.primary,
             ),
@@ -841,6 +1232,14 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // 0. Scan Bill / Receipt Quick Prefill Card
+                  _buildScanBillCard(),
+                  if (_scanBannerMessage != null) ...[
+                    const SizedBox(height: AppDimens.dimen10),
+                    _buildScanStatusBanner(),
+                  ],
+                  const SizedBox(height: AppDimens.dimen16),
+
                   // 1. Expense / Income Segmented Toggle
                   _buildTypeSegmentedToggle(),
 
@@ -858,6 +1257,12 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
                   const SizedBox(height: AppDimens.dimen8),
                   _buildCategorySelector(),
+                  if (_selectedCategory == null &&
+                      _scanCategoryMissing &&
+                      _suggestedCategoryName != null) ...[
+                    const SizedBox(height: AppDimens.dimen8),
+                    _buildQuickCreateCategoryChip(),
+                  ],
                   if (_categoryError != null) ...[
                     const SizedBox(height: 6),
                     Padding(
@@ -908,6 +1313,16 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                   const SizedBox(height: AppDimens.dimen8),
                   _buildNoteInput(),
 
+                  if (_receiptImagePath != null) ...[
+                    const SizedBox(height: AppDimens.dimen16),
+                    _buildAttachedReceiptCard(),
+                  ],
+
+                  if (!isEditing) ...[
+                    const SizedBox(height: AppDimens.dimen16),
+                    _buildRecurringSection(),
+                  ],
+
                   const SizedBox(height: AppDimens.dimen36),
 
                   // 7. Gradient Save Button
@@ -928,6 +1343,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                     ),
                   ),
 
+                  const SizedBox(height: AppDimens.dimen15),
+                  // Inline Banner Ad (above Pie Chart)
+                  const DashboardBannerAdWidget(),
                   const SizedBox(height: AppDimens.dimen30),
                 ],
               ),
@@ -1252,6 +1670,455 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
             vertical: 14,
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildScanBillCard() {
+    return InkWell(
+      onTap: _isScanningBill ? null : _showScanSourceSheet,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppDimens.dimen14,
+          vertical: AppDimens.dimen12,
+        ),
+        decoration: BoxDecoration(
+          color: context.colors.primaryBackground,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: context.colors.primary.withValues(alpha: 0.35),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: AppDimens.dimen40,
+              height: AppDimens.dimen40,
+              decoration: BoxDecoration(
+                color: context.colors.primary,
+                shape: BoxShape.circle,
+              ),
+              child: _isScanningBill
+                  ? const Padding(
+                      padding: EdgeInsets.all(10),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.document_scanner_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+            ),
+            const SizedBox(width: AppDimens.dimen12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _isScanningBill
+                        ? 'Scanning Bill...'
+                        : 'Scan Bill / Receipt',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: context.colors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Auto-fill from photo or PDF offline',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: context.colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppDimens.dimen10,
+                vertical: AppDimens.dimen6,
+              ),
+              decoration: BoxDecoration(
+                color: context.colors.cardBackground,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: context.colors.primary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Text(
+                'Scan',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: context.colors.primary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuickCreateCategoryChip() {
+    final suggested = _suggestedCategoryName!;
+    return InkWell(
+      onTap: () => _openAddCategory(
+        suggestedName: suggested,
+        suggestedIcon: _suggestedCategoryIcon,
+      ),
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppDimens.dimen12,
+          vertical: AppDimens.dimen8,
+        ),
+        decoration: BoxDecoration(
+          color: context.colors.primaryBackground,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: context.colors.primary.withValues(alpha: 0.4),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.add_circle_outline_rounded,
+              size: 16,
+              color: context.colors.primary,
+            ),
+            const SizedBox(width: AppDimens.dimen6),
+            Text(
+              '+ Create "$suggested" Category',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: context.colors.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildScanStatusBanner() {
+    final isWarning = _scanCategoryMissing;
+    final accentColor = isWarning
+        ? context.colors.primaryDark
+        : context.colors.income;
+    final bgColor = isWarning
+        ? context.colors.primaryBackground
+        : context.colors.incomeContainer;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppDimens.dimen12,
+        vertical: AppDimens.dimen8,
+      ),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accentColor.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isWarning
+                ? Icons.info_outline_rounded
+                : Icons.check_circle_outline_rounded,
+            size: 18,
+            color: accentColor,
+          ),
+          const SizedBox(width: AppDimens.dimen8),
+          Expanded(
+            child: Text(
+              _scanBannerMessage!,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: context.colors.textPrimary,
+              ),
+            ),
+          ),
+          InkWell(
+            onTap: () => setState(() => _scanBannerMessage = null),
+            child: Icon(
+              Icons.close_rounded,
+              size: 16,
+              color: context.colors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAttachedReceiptCard() {
+    final path = _receiptImagePath;
+    if (path == null) return const SizedBox.shrink();
+    final file = File(path);
+    final fileExists = file.existsSync();
+
+    return Container(
+      padding: const EdgeInsets.all(AppDimens.dimen10),
+      decoration: BoxDecoration(
+        color: context.colors.cardBackground,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: context.colors.cardBorder),
+      ),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: fileExists ? _showReceiptPreviewDialog : null,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: fileExists
+                  ? Image.file(
+                      file,
+                      width: AppDimens.dimen45,
+                      height: AppDimens.dimen45,
+                      fit: BoxFit.cover,
+                    )
+                  : Container(
+                      width: AppDimens.dimen45,
+                      height: AppDimens.dimen45,
+                      color: context.colors.elevatedSurface,
+                      child: Icon(
+                        Icons.receipt_long_rounded,
+                        color: context.colors.textSecondary,
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(width: AppDimens.dimen12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Attached Bill Image',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: context.colors.textPrimary,
+                  ),
+                ),
+                Text(
+                  fileExists
+                      ? 'Tap thumbnail to preview'
+                      : 'Saved receipt path',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: context.colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Rescan',
+            icon: Icon(
+              Icons.refresh_rounded,
+              color: context.colors.primary,
+              size: 20,
+            ),
+            onPressed: _isScanningBill ? null : _showScanSourceSheet,
+          ),
+          IconButton(
+            tooltip: 'Remove receipt',
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              color: context.colors.expense,
+              size: 20,
+            ),
+            onPressed: () {
+              setState(() => _receiptImagePath = null);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRecurringSection() {
+    final colors = context.colors;
+    const presetLabels = ['Salary', 'Rent', 'EMI', 'Wi-Fi', 'OTT'];
+
+    return Container(
+      padding: const EdgeInsets.all(AppDimens.dimen14),
+      decoration: BoxDecoration(
+        color: colors.cardBackground,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: _isRecurring
+              ? colors.primary.withValues(alpha: 0.4)
+              : colors.cardBorder,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.event_repeat_rounded,
+                color: _isRecurring ? colors.primary : colors.textSecondary,
+                size: 20,
+              ),
+              const SizedBox(width: AppDimens.dimen10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Make Recurring',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'Salary, Rent, EMI, Wi-Fi or OTT schedule',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch.adaptive(
+                value: _isRecurring,
+                activeTrackColor: colors.primary,
+                onChanged: (val) => setState(() => _isRecurring = val),
+              ),
+            ],
+          ),
+          if (_isRecurring) ...[
+            const SizedBox(height: AppDimens.dimen12),
+            Wrap(
+              spacing: AppDimens.dimen6,
+              runSpacing: AppDimens.dimen6,
+              children: presetLabels.map((label) {
+                return ActionChip(
+                  label: Text(label),
+                  labelStyle: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: colors.primary,
+                  ),
+                  backgroundColor: colors.primaryBackground,
+                  side: BorderSide(
+                    color: colors.primary.withValues(alpha: 0.3),
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    setState(() {
+                      _recurringTitleController.text = label;
+                    });
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: AppDimens.dimen10),
+            TextFormField(
+              controller: _recurringTitleController,
+              textCapitalization: TextCapitalization.words,
+              decoration: InputDecoration(
+                hintText: 'Schedule title (defaults to note/category)',
+                hintStyle: TextStyle(fontSize: 13, color: colors.textHint),
+                filled: true,
+                fillColor: colors.inputFill,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: AppDimens.dimen12,
+                  vertical: AppDimens.dimen10,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: colors.inputBorder),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: colors.inputBorder),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppDimens.dimen10),
+            Text(
+              'Repeat Frequency',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: colors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: AppDimens.dimen6),
+            Wrap(
+              spacing: AppDimens.dimen8,
+              children: RecurringFrequency.values.map((freq) {
+                final selected = _recurringFrequency == freq;
+                return ChoiceChip(
+                  label: Text(freq.displayName),
+                  selected: selected,
+                  selectedColor: colors.primary,
+                  labelStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? Colors.white : colors.textPrimary,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _recurringFrequency = freq),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: AppDimens.dimen6),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              activeTrackColor: colors.primary,
+              title: Text(
+                'Auto-log on due date',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
+                ),
+              ),
+              subtitle: Text(
+                _recurringAutoLog
+                    ? 'Logs automatically when due'
+                    : 'Sends reminder prompt instead',
+                style: TextStyle(fontSize: 11, color: colors.textSecondary),
+              ),
+              value: _recurringAutoLog,
+              onChanged: (val) => setState(() => _recurringAutoLog = val),
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              activeTrackColor: colors.primary,
+              title: Text(
+                'Due reminder notification',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
+                ),
+              ),
+              value: _recurringReminder,
+              onChanged: (val) => setState(() => _recurringReminder = val),
+            ),
+          ],
+        ],
       ),
     );
   }

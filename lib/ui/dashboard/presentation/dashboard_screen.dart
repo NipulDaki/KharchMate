@@ -7,8 +7,10 @@ import 'package:intl/intl.dart';
 import 'package:kharch_mate/di/service_locator.dart';
 import 'package:kharch_mate/helper/coach_mark_helper.dart';
 import 'package:kharch_mate/helper/currency_helper.dart';
+import 'package:kharch_mate/models/budget_item.dart';
 import 'package:kharch_mate/models/financial_summary.dart';
 import 'package:kharch_mate/extension/theme_extension.dart';
+import 'package:kharch_mate/models/recurring_transaction.dart';
 import 'package:kharch_mate/models/transaction_item.dart';
 import 'package:kharch_mate/models/user_profile.dart';
 import 'package:kharch_mate/resources/app_colors.dart';
@@ -16,6 +18,7 @@ import 'package:kharch_mate/resources/app_dimension.dart';
 import 'package:kharch_mate/router/app_routes.dart';
 import 'package:kharch_mate/services/ad_service.dart';
 import 'package:kharch_mate/services/database_service.dart';
+import 'package:kharch_mate/services/recurring_transaction_service.dart';
 import 'package:kharch_mate/services/secure_storage_service.dart';
 import 'package:kharch_mate/widgets/dashboard_banner_ad_widget.dart';
 import 'package:kharch_mate/widgets/month_year_picker_sheet.dart';
@@ -31,10 +34,14 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   late final DatabaseService _dbService;
   StreamSubscription<void>? _transactionSubscription;
+  StreamSubscription<void>? _recurringSubscription;
   StreamSubscription<UserProfile>? _userProfileSubscription;
   UserProfile? _userProfile;
   FinancialSummary _summary = FinancialSummary.empty();
   List<TransactionItem> _recentTransactions = [];
+  BudgetItem? _overallBudget;
+  List<BudgetItem> _categoryBudgets = [];
+  List<RecurringTransaction> _upcomingBills = [];
   final bool _isBalanceVisible = true;
   DateTime _selectedDate = DateTime.now();
   int _touchedPieIndex = -1;
@@ -52,8 +59,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _dbService = serviceLocator<DatabaseService>();
-    _loadDashboardData();
+    _processRecurringAndLoad();
     _transactionSubscription = _dbService.onTransactionChanged.listen((_) {
+      if (mounted) {
+        _loadDashboardData();
+      }
+    });
+    _recurringSubscription = _dbService.onRecurringChanged.listen((_) {
       if (mounted) {
         _loadDashboardData();
       }
@@ -143,8 +155,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void dispose() {
     CoachMarkHelper.dismissActiveTutorial();
     _transactionSubscription?.cancel();
+    _recurringSubscription?.cancel();
     _userProfileSubscription?.cancel();
     super.dispose();
+  }
+
+  Future<void> _processRecurringAndLoad() async {
+    if (serviceLocator.isRegistered<RecurringTransactionService>()) {
+      try {
+        await serviceLocator<RecurringTransactionService>()
+            .processDueRecurringTransactions();
+      } catch (_) {}
+    }
+    await _loadDashboardData();
   }
 
   Future<void> _loadDashboardData() async {
@@ -155,16 +178,71 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _selectedDate.year,
       );
       final recent = await _dbService.getRecentTransactions(limit: 5);
+      final overallBudget = await _dbService.getOverallBudget(
+        _selectedDate.month,
+        _selectedDate.year,
+      );
+      final categoryBudgets = await _dbService.getCategoryBudgets(
+        _selectedDate.month,
+        _selectedDate.year,
+      );
+      final upcomingBills = await _dbService.getUpcomingRecurringTransactions(
+        withinDays: 30,
+        limit: 3,
+      );
 
       if (mounted) {
         setState(() {
           _userProfile = user;
           _summary = summary;
           _recentTransactions = recent.take(5).toList();
+          _overallBudget = overallBudget;
+          _categoryBudgets = categoryBudgets;
+          _upcomingBills = upcomingBills;
           _touchedPieIndex = -1;
         });
       }
     } catch (_) {}
+  }
+
+  Future<void> _quickLogUpcomingBill(RecurringTransaction rule) async {
+    if (serviceLocator.isRegistered<RecurringTransactionService>()) {
+      await serviceLocator<RecurringTransactionService>().logRecurringNow(rule);
+    } else {
+      final now = DateTime.now();
+      await _dbService.insertTransaction(
+        TransactionItem(
+          title: rule.title,
+          amount: rule.amount,
+          type: rule.type,
+          categoryId: rule.categoryId,
+          categoryName: rule.categoryName,
+          categoryIcon: rule.categoryIcon,
+          categoryColor: rule.categoryColor,
+          paymentMethodName: rule.paymentMethodName ?? 'Bank',
+          date: now,
+          note: rule.note ?? '${rule.title} (Recurring)',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      final nextDue = rule.frequency.nextDateAfter(
+        rule.nextDueDate,
+        anchorDay: rule.startDate.day,
+      );
+      await _dbService.updateRecurringTransaction(
+        rule.copyWith(lastLoggedDate: now, nextDueDate: nextDue, updatedAt: now),
+      );
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Logged "${rule.title}"'),
+          backgroundColor: context.colors.income,
+        ),
+      );
+    }
+    await _loadDashboardData();
   }
 
   String get _greeting {
@@ -284,6 +362,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                     // Savings Card
                     _buildSavingsCard(theme),
+
+                    const SizedBox(height: AppDimens.dimen12),
+
+                    // Monthly Budget Summary Card
+                    _buildBudgetSummaryCard(theme),
+
+                    const SizedBox(height: AppDimens.dimen12),
+
+                    // Upcoming Bills & Recurring Schedules Card
+                    _buildUpcomingBillsCard(theme),
 
                     const SizedBox(height: AppDimens.dimen16),
 
@@ -574,6 +662,374 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBudgetSummaryCard(ThemeData theme) {
+    final colors = context.colors;
+    final overall = _overallBudget;
+    final alertCount = [
+      ?overall,
+      ..._categoryBudgets,
+    ].where((b) => b.amountLimit > 0 && (b.isAtOrOverLimit || b.isNearLimit)).length;
+
+    Color progressColor = colors.income;
+    if (overall != null) {
+      if (overall.isAtOrOverLimit) {
+        progressColor = colors.expense;
+      } else if (overall.isNearLimit) {
+        progressColor = colors.primary;
+      }
+    }
+
+    return InkWell(
+      onTap: () async {
+        await context.push(AppRoutes.budget.path, extra: _selectedDate);
+        if (mounted) {
+          _loadDashboardData();
+        }
+      },
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.all(AppDimens.dimen16),
+        decoration: BoxDecoration(
+          color: colors.cardBackground,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: alertCount > 0
+                ? colors.primary.withValues(alpha: 0.4)
+                : colors.cardBorder,
+          ),
+        ),
+        child: overall == null
+            ? Row(
+                children: [
+                  Container(
+                    width: AppDimens.dimen40,
+                    height: AppDimens.dimen40,
+                    decoration: BoxDecoration(
+                      color: colors.primaryBackground,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.pie_chart_outline_rounded,
+                      color: colors.primary,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: AppDimens.dimen12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _categoryBudgets.isNotEmpty
+                              ? 'Category Budgets (${_categoryBudgets.length})'
+                              : 'Set Monthly Budget',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          alertCount > 0
+                              ? '$alertCount budget alert${alertCount > 1 ? 's' : ''} active'
+                              : 'Track spending limits & get overspend alerts',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: alertCount > 0
+                                ? colors.expense
+                                : colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: colors.textSecondary,
+                  ),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.account_balance_wallet_outlined,
+                        color: colors.primary,
+                        size: 18,
+                      ),
+                      const SizedBox(width: AppDimens.dimen8),
+                      Expanded(
+                        child: Text(
+                          'Monthly Budget',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppDimens.dimen8,
+                          vertical: AppDimens.dimen4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: progressColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '${overall.spentPercentageInt}%',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: progressColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppDimens.dimen4),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: colors.textSecondary,
+                        size: 20,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppDimens.dimen8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${overall.formattedSpent(symbol: _currencySymbol)} / ${overall.formattedLimit(symbol: _currencySymbol)}',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        overall.isExceeded
+                            ? 'Over by ${CurrencyHelper.formatAmount(overall.overspentAmount, symbol: _currencySymbol)}'
+                            : '${overall.formattedRemaining(symbol: _currencySymbol)} left',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: overall.isExceeded
+                              ? colors.expense
+                              : colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppDimens.dimen8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: overall.spentPercentage,
+                      minHeight: 7,
+                      backgroundColor: colors.elevatedSurface,
+                      valueColor: AlwaysStoppedAnimation<Color>(progressColor),
+                    ),
+                  ),
+                  if (alertCount > 0) ...[
+                    const SizedBox(height: AppDimens.dimen6),
+                    Text(
+                      '$alertCount budget alert${alertCount > 1 ? 's' : ''} active — tap to review',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: overall.isAtOrOverLimit
+                            ? colors.expense
+                            : colors.primaryDark,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _buildUpcomingBillsCard(ThemeData theme) {
+    final colors = context.colors;
+
+    return Container(
+      padding: const EdgeInsets.all(AppDimens.dimen16),
+      decoration: BoxDecoration(
+        color: colors.cardBackground,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.event_repeat_rounded,
+                color: colors.primary,
+                size: 18,
+              ),
+              const SizedBox(width: AppDimens.dimen8),
+              Expanded(
+                child: Text(
+                  'Upcoming Bills',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              InkWell(
+                onTap: () async {
+                  await context.push(AppRoutes.recurringTransactions.path);
+                  if (mounted) _loadDashboardData();
+                },
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppDimens.dimen6,
+                    vertical: AppDimens.dimen4,
+                  ),
+                  child: Text(
+                    _upcomingBills.isEmpty ? 'Schedule' : 'Manage',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: colors.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppDimens.dimen10),
+          if (_upcomingBills.isEmpty)
+            InkWell(
+              onTap: () async {
+                await context.push(AppRoutes.recurringTransactions.path);
+                if (mounted) _loadDashboardData();
+              },
+              borderRadius: BorderRadius.circular(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'No upcoming bills due in 30 days. Tap to schedule Salary, Rent, EMI, Wi-Fi or OTT.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: colors.textSecondary,
+                    size: 20,
+                  ),
+                ],
+              ),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _upcomingBills.length,
+              separatorBuilder: (_, _) => Divider(
+                height: 14,
+                color: colors.divider,
+              ),
+              itemBuilder: (_, index) {
+                final bill = _upcomingBills[index];
+                final isDue = bill.isDueOrOverdue();
+                return Row(
+                  children: [
+                    Container(
+                      width: AppDimens.dimen34,
+                      height: AppDimens.dimen34,
+                      decoration: BoxDecoration(
+                        color: bill.categoryColorValue.withValues(alpha: 0.14),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        bill.categoryIconData,
+                        color: bill.categoryColorValue,
+                        size: 17,
+                      ),
+                    ),
+                    const SizedBox(width: AppDimens.dimen10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            bill.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '${bill.dueStatusText()} • ${bill.frequency.displayName}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: isDue
+                                  ? colors.expense
+                                  : colors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppDimens.dimen8),
+                    Text(
+                      bill.formattedAmount(currencySymbol: _currencySymbol),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: bill.type.isIncome
+                            ? colors.income
+                            : colors.expense,
+                      ),
+                    ),
+                    const SizedBox(width: AppDimens.dimen8),
+                    InkWell(
+                      onTap: () => _quickLogUpcomingBill(bill),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppDimens.dimen10,
+                          vertical: AppDimens.dimen4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.primaryBackground,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: colors.primary.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          'Log',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: colors.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
         ],
       ),
     );

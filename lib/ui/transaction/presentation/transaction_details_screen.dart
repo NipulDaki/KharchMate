@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +12,7 @@ import 'package:kharch_mate/resources/app_dimension.dart';
 import 'package:kharch_mate/router/app_routes.dart';
 import 'package:kharch_mate/services/analytics_service.dart';
 import 'package:kharch_mate/services/database_service.dart';
+import 'package:kharch_mate/widgets/receipt_preview_dialog.dart';
 
 class TransactionDetailsScreen extends StatefulWidget {
   final TransactionItem? transaction;
@@ -393,6 +395,63 @@ class _TransactionDetailsScreenState extends State<TransactionDetailsScreen> {
                             ? tx.note!
                             : 'No note added',
                       ),
+                      if (tx.receiptImagePath != null &&
+                          File(tx.receiptImagePath!).existsSync()) ...[
+                        Divider(
+                          height: 24,
+                          thickness: 1,
+                          color: context.colors.divider,
+                        ),
+                        InkWell(
+                          onTap: () => showReceiptPreviewDialog(
+                            context,
+                            imagePath: tx.receiptImagePath!,
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Row(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.file(
+                                  File(tx.receiptImagePath!),
+                                  width: AppDimens.dimen40,
+                                  height: AppDimens.dimen40,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                              const SizedBox(width: AppDimens.dimen12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Attached Bill',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: context.colors.textSecondary,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Tap to view receipt',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: context.colors.primary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: context.colors.textSecondary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

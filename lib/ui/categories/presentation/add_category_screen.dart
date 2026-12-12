@@ -14,11 +14,15 @@ import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 class AddCategoryScreen extends StatefulWidget {
   final CategoryType? initialType;
   final CategoryModel? initialCategory;
+  final String? initialName;
+  final String? initialIconKey;
 
   const AddCategoryScreen({
     super.key,
     this.initialType,
     this.initialCategory,
+    this.initialName,
+    this.initialIconKey,
   });
 
   @override
@@ -77,8 +81,20 @@ class _AddCategoryScreenState extends State<AddCategoryScreen> {
       _selectedType = widget.initialCategory!.type;
       _selectedIconKey = widget.initialCategory!.icon;
       _selectedColorHex = widget.initialCategory!.color;
-    } else if (widget.initialType != null) {
-      _selectedType = widget.initialType!;
+    } else {
+      if (widget.initialType != null) {
+        _selectedType = widget.initialType!;
+      }
+      if (widget.initialName != null && widget.initialName!.trim().isNotEmpty) {
+        _nameController.text = widget.initialName!.trim();
+      }
+      if (widget.initialIconKey != null &&
+          _iconOptions.any((e) => e['key'] == widget.initialIconKey)) {
+        _selectedIconKey = widget.initialIconKey!;
+      } else if (_selectedType == CategoryType.income) {
+        _selectedIconKey = 'account_balance_wallet';
+        _selectedColorHex = '#66BB6A';
+      }
     }
     _dbService = serviceLocator<DatabaseService>();
     WidgetsBinding.instance.addPostFrameCallback((_) {
