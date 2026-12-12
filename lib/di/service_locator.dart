@@ -5,8 +5,12 @@ import 'package:kharch_mate/router/app_router.dart';
 import 'package:kharch_mate/services/ad_service.dart';
 import 'package:kharch_mate/services/analytics_service.dart';
 import 'package:kharch_mate/services/app_update_service.dart';
+import 'package:kharch_mate/services/bill_parser_service.dart';
+import 'package:kharch_mate/services/bill_scanner_service.dart';
+import 'package:kharch_mate/services/budget_alert_service.dart';
 import 'package:kharch_mate/services/database_service.dart';
 import 'package:kharch_mate/services/notification_service.dart';
+import 'package:kharch_mate/services/recurring_transaction_service.dart';
 import 'package:kharch_mate/services/secure_storage_service.dart';
 import 'package:kharch_mate/services/theme_service.dart';
 
@@ -42,7 +46,22 @@ Future<void> setupServiceLocator({AppConfig? config}) async {
   final notificationService = NotificationService();
   await notificationService.init();
 
+  final budgetAlertService = BudgetAlertService(
+    databaseService: databaseService,
+    notificationService: notificationService,
+    storageService: secureStorage,
+  );
+
+  final recurringTransactionService = RecurringTransactionService(
+    databaseService: databaseService,
+    notificationService: notificationService,
+    storageService: secureStorage,
+    budgetAlertService: budgetAlertService,
+  );
+
   final appUpdateService = AppUpdateService();
+  const billParserService = BillParserService();
+  final billScannerService = BillScannerService(parser: billParserService);
 
   serviceLocator
     // App Environment Configuration
@@ -51,6 +70,9 @@ Future<void> setupServiceLocator({AppConfig? config}) async {
     ..registerSingleton<AnalyticsService>(analyticsService)
     // App Update Service
     ..registerSingleton<AppUpdateService>(appUpdateService)
+    // Bill Parser & Scanner Services (100% On-Device OCR)
+    ..registerSingleton<BillParserService>(billParserService)
+    ..registerSingleton<BillScannerService>(billScannerService)
     // Database and Persistence Service
     ..registerSingleton<AppDatabase>(appDatabase)
     ..registerSingleton<DatabaseService>(databaseService)
@@ -60,8 +82,12 @@ Future<void> setupServiceLocator({AppConfig? config}) async {
     ..registerSingleton<SecureStorageService>(secureStorage)
     // AdMob Ads & Reward Service
     ..registerSingleton<AdService>(adService)
-    // Local Notification Service
+    // Local Notification, Budget Alert & Recurring Services
     ..registerSingleton<NotificationService>(notificationService)
+    ..registerSingleton<BudgetAlertService>(budgetAlertService)
+    ..registerSingleton<RecurringTransactionService>(
+      recurringTransactionService,
+    )
     // Application Routing
     ..registerLazySingleton(() => AppRouter());
 }

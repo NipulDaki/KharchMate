@@ -75,6 +75,10 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>KharchMate needs photo library access to scan bills and receipts.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>KharchMate needs camera access to capture and scan bills and receipts.</string>
 	<key>io.flutter.embedded_views_preview</key>
 	<true/>
 </dict>

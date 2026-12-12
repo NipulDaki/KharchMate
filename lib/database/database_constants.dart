@@ -3,7 +3,7 @@ class DatabaseConstants {
   DatabaseConstants._();
 
   static const String databaseName = 'kharch_mate.db';
-  static const int databaseVersion = 1;
+  static const int databaseVersion = 2;
 
   // Tables
   static const String tableMigrations = 'schema_migrations';
@@ -12,6 +12,7 @@ class DatabaseConstants {
   static const String tablePaymentMethods = 'payment_methods';
   static const String tableTransactions = 'transactions';
   static const String tableBudgets = 'budgets';
+  static const String tableRecurringTransactions = 'recurring_transactions';
 
   // schema_migrations columns
   static const String colMigrationVersion = 'version';
@@ -68,4 +69,22 @@ class DatabaseConstants {
   static const String colBudgetYear = 'year';
   static const String colBudgetCreatedAt = 'created_at';
   static const String colBudgetUpdatedAt = 'updated_at';
+
+  // recurring_transactions columns
+  static const String colRecurringId = 'id';
+  static const String colRecurringTitle = 'title';
+  static const String colRecurringAmount = 'amount';
+  static const String colRecurringType = 'type'; // 'expense' | 'income'
+  static const String colRecurringCategoryId = 'category_id';
+  static const String colRecurringPaymentMethodName = 'payment_method_name';
+  static const String colRecurringFrequency = 'frequency'; // 'daily' | 'weekly' | 'monthly' | 'yearly'
+  static const String colRecurringStartDate = 'start_date';
+  static const String colRecurringNextDueDate = 'next_due_date';
+  static const String colRecurringLastLoggedDate = 'last_logged_date';
+  static const String colRecurringAutoLog = 'auto_log';
+  static const String colRecurringReminderEnabled = 'reminder_enabled';
+  static const String colRecurringIsActive = 'is_active';
+  static const String colRecurringNote = 'note';
+  static const String colRecurringCreatedAt = 'created_at';
+  static const String colRecurringUpdatedAt = 'updated_at';
 }

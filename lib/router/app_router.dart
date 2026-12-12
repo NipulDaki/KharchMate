@@ -3,12 +3,14 @@ import 'package:go_router/go_router.dart';
 import 'package:kharch_mate/di/service_locator.dart';
 import 'package:kharch_mate/services/analytics_service.dart';
 import 'package:kharch_mate/router/app_routes.dart';
+import 'package:kharch_mate/ui/budget/presentation/budget_screen.dart';
 import 'package:kharch_mate/ui/categories/presentation/add_category_screen.dart';
 import 'package:kharch_mate/ui/categories/presentation/categories_screen.dart';
 import 'package:kharch_mate/ui/dashboard/presentation/dashboard_screen.dart';
 import 'package:kharch_mate/ui/onboarding/presentation/app_tutorial_screen.dart';
 import 'package:kharch_mate/ui/onboarding/presentation/user_name_screen.dart';
 import 'package:kharch_mate/ui/onboarding/presentation/welcome_screen.dart';
+import 'package:kharch_mate/ui/recurring/presentation/recurring_transactions_screen.dart';
 import 'package:kharch_mate/ui/settings/presentation/help_support_screen.dart';
 import 'package:kharch_mate/ui/settings/presentation/privacy_policy_screen.dart';
 import 'package:kharch_mate/ui/settings/presentation/settings_screen.dart';
@@ -141,10 +143,21 @@ class AppRouter {
         path: AppRoutes.addCategory.path,
         builder: (context, state) {
           CategoryType? initialType;
+          String? initialName;
+          String? initialIconKey;
           if (state.extra is CategoryType) {
             initialType = state.extra as CategoryType;
+          } else if (state.extra is Map<String, dynamic>) {
+            final map = state.extra as Map<String, dynamic>;
+            initialType = map['type'] as CategoryType?;
+            initialName = map['name'] as String?;
+            initialIconKey = map['icon'] as String?;
           }
-          return AddCategoryScreen(initialType: initialType);
+          return AddCategoryScreen(
+            initialType: initialType,
+            initialName: initialName,
+            initialIconKey: initialIconKey,
+          );
         },
       ),
       GoRoute(
@@ -195,6 +208,18 @@ class AppRouter {
         name: AppRoutes.report.name,
         path: AppRoutes.report.path,
         builder: (context, state) => const ReportsScreen(),
+      ),
+      GoRoute(
+        name: AppRoutes.budget.name,
+        path: AppRoutes.budget.path,
+        builder: (context, state) => BudgetScreen(
+          initialDate: state.extra is DateTime ? state.extra as DateTime : null,
+        ),
+      ),
+      GoRoute(
+        name: AppRoutes.recurringTransactions.name,
+        path: AppRoutes.recurringTransactions.path,
+        builder: (context, state) => const RecurringTransactionsScreen(),
       ),
     ],
     redirect: (context, state) async {

@@ -5,12 +5,14 @@ import 'package:kharch_mate/database/database_constants.dart';
 import 'package:kharch_mate/database/daos/budget_dao.dart';
 import 'package:kharch_mate/database/daos/category_dao.dart';
 import 'package:kharch_mate/database/daos/payment_method_dao.dart';
+import 'package:kharch_mate/database/daos/recurring_transaction_dao.dart';
 import 'package:kharch_mate/database/daos/transaction_dao.dart';
 import 'package:kharch_mate/database/daos/user_dao.dart';
 import 'package:kharch_mate/models/budget_item.dart';
 import 'package:kharch_mate/models/category.dart';
 import 'package:kharch_mate/models/financial_summary.dart';
 import 'package:kharch_mate/models/payment_method.dart';
+import 'package:kharch_mate/models/recurring_transaction.dart';
 import 'package:kharch_mate/models/transaction_item.dart';
 import 'package:kharch_mate/models/user_profile.dart';
 
@@ -24,11 +26,14 @@ class DatabaseService {
   late final PaymentMethodDao _paymentMethodDao;
   late final TransactionDao _transactionDao;
   late final BudgetDao _budgetDao;
+  late final RecurringTransactionDao _recurringDao;
 
   final StreamController<void> _transactionUpdateController =
       StreamController<void>.broadcast();
   final StreamController<UserProfile> _userProfileUpdateController =
       StreamController<UserProfile>.broadcast();
+  final StreamController<void> _recurringUpdateController =
+      StreamController<void>.broadcast();
 
   /// Stream that emits an event whenever transactions change (insert, update, delete).
   Stream<void> get onTransactionChanged => _transactionUpdateController.stream;
@@ -37,9 +42,18 @@ class DatabaseService {
   Stream<UserProfile> get onUserProfileChanged =>
       _userProfileUpdateController.stream;
 
+  /// Stream that emits an event whenever recurring rules change.
+  Stream<void> get onRecurringChanged => _recurringUpdateController.stream;
+
   void notifyTransactionChanged() {
     if (!_transactionUpdateController.isClosed) {
       _transactionUpdateController.add(null);
+    }
+  }
+
+  void notifyRecurringChanged() {
+    if (!_recurringUpdateController.isClosed) {
+      _recurringUpdateController.add(null);
     }
   }
 
@@ -56,6 +70,7 @@ class DatabaseService {
     _paymentMethodDao = PaymentMethodDao(appDb: _appDatabase);
     _transactionDao = TransactionDao(appDb: _appDatabase);
     _budgetDao = BudgetDao(appDb: _appDatabase);
+    _recurringDao = RecurringTransactionDao(appDb: _appDatabase);
   }
 
   /// Initialize database connection and run pending migrations.
@@ -67,6 +82,7 @@ class DatabaseService {
   Future<void> close() async {
     await _transactionUpdateController.close();
     await _userProfileUpdateController.close();
+    await _recurringUpdateController.close();
     await _appDatabase.close();
   }
 
@@ -86,6 +102,7 @@ class DatabaseService {
     await db.transaction((txn) async {
       await txn.delete(DatabaseConstants.tableTransactions);
       await txn.delete(DatabaseConstants.tableBudgets);
+      await txn.delete(DatabaseConstants.tableRecurringTransactions);
       await txn.delete(
         DatabaseConstants.tableCategories,
         where: '${DatabaseConstants.colCategoryIsDefault} = ?',
@@ -99,6 +116,7 @@ class DatabaseService {
       await txn.delete(DatabaseConstants.tableUsers);
     });
     notifyTransactionChanged();
+    notifyRecurringChanged();
     notifyUserProfileChanged(UserProfile.empty());
   }
 
@@ -291,4 +309,44 @@ class DatabaseService {
 
   Future<String?> getBudgetAlert(int month, int year) =>
       _budgetDao.getBudgetAlert(month, year);
+
+  // ==========================================
+  // RECURRING TRANSACTION OPERATIONS
+  // ==========================================
+
+  Future<RecurringTransaction> insertRecurringTransaction(
+    RecurringTransaction item,
+  ) async {
+    final created = await _recurringDao.insertRecurring(item);
+    notifyRecurringChanged();
+    return created;
+  }
+
+  Future<RecurringTransaction?> updateRecurringTransaction(
+    RecurringTransaction item,
+  ) async {
+    final updated = await _recurringDao.updateRecurring(item);
+    notifyRecurringChanged();
+    return updated;
+  }
+
+  Future<int> deleteRecurringTransaction(int id) async {
+    final count = await _recurringDao.deleteRecurring(id);
+    notifyRecurringChanged();
+    return count;
+  }
+
+  Future<List<RecurringTransaction>> getAllRecurringTransactions({
+    bool activeOnly = false,
+  }) => _recurringDao.getAllRecurring(activeOnly: activeOnly);
+
+  Future<List<RecurringTransaction>> getUpcomingRecurringTransactions({
+    DateTime? asOf,
+    int withinDays = 30,
+    int limit = 10,
+  }) => _recurringDao.getUpcomingRecurring(
+    asOf: asOf,
+    withinDays: withinDays,
+    limit: limit,
+  );
 }
