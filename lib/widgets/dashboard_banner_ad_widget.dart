@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:kharch_mate/di/service_locator.dart';
 import 'package:kharch_mate/environment/app_environment.dart';
