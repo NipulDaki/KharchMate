@@ -1,12 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:kharch_mate/di/service_locator.dart';
 import 'package:kharch_mate/environment/app_environment.dart';
 import 'package:kharch_mate/resources/app_colors.dart';
 import 'package:kharch_mate/resources/app_dimension.dart';
 import 'package:kharch_mate/services/ad_service.dart';
+import 'package:kharch_mate/services/analytics_service.dart';
 
 /// Dashboard Inline Banner Ad Widget.
 ///
@@ -70,7 +71,8 @@ class _DashboardBannerAdWidgetState extends State<DashboardBannerAdWidget> {
               _bannerAd = null;
             });
           }
-          if (adUnitId != _adService!.appConfig.testBannerAdUnitId) {
+          if (_adService!.allowTestAds &&
+              adUnitId != _adService!.appConfig.testBannerAdUnitId) {
             _loadBanner(overrideAdUnitId: _adService!.appConfig.testBannerAdUnitId);
           }
         },
@@ -148,15 +150,59 @@ class _DashboardBannerAdWidgetState extends State<DashboardBannerAdWidget> {
   void _watchVideo() {
     if (_adService == null) return;
 
+    if (serviceLocator.isRegistered<AnalyticsService>()) {
+      serviceLocator<AnalyticsService>().logRewardedAdClicked(
+        placement: 'dashboard',
+      );
+    }
+
     if (!_adService!.isRewardedAdReady) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Video ad is preparing. Please try again in a few seconds.'),
-          backgroundColor: AppColors.primary,
-          duration: Duration(seconds: 2),
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => const Center(
+          child: Card(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(color: AppColors.primary),
+                  SizedBox(height: 16),
+                  Text(
+                    'Loading video ad...',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       );
-      _adService!.loadRewardedAd();
+
+      _adService!.loadRewardedAd(
+        onLoaded: () {
+          if (mounted && Navigator.of(context).canPop()) {
+            Navigator.of(context).pop();
+            _showRewardedAdPrompt();
+          }
+        },
+        onFailed: (error) {
+          if (mounted && Navigator.of(context).canPop()) {
+            Navigator.of(context).pop();
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Video ad could not be loaded. Please check your internet.'),
+                backgroundColor: AppColors.expense,
+                duration: Duration(seconds: 3),
+              ),
+            );
+          }
+        },
+      );
       return;
     }
 

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:kharch_mate/database/database_constants.dart';
 import 'package:kharch_mate/database/migrations/database_migration.dart';
 import 'package:kharch_mate/database/migrations/migration_v1.dart';
+import 'package:kharch_mate/database/migrations/migration_v2.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -19,7 +20,7 @@ class AppDatabase {
   Database? _db;
 
   /// Current database schema version. Increment this when adding a new migration!
-  static const int currentVersion = 1;
+  static const int currentVersion = 2;
 
   /// Ordered registry of migrations for continuous schema evolution.
   ///
@@ -29,6 +30,7 @@ class AppDatabase {
   /// 3. Increment [currentVersion].
   static final List<DatabaseMigration> registeredMigrations = [
     const MigrationV1InitialSchema(),
+    const MigrationV2RecurringTransactions(),
   ];
 
   late final MigrationRunner _migrationRunner = MigrationRunner(

@@ -265,12 +265,12 @@ KharchMate features an automated GitHub Actions workflow (`.github/workflows/dep
 
 ## 🌐 Web Documentation & Legal
 
-KharchMate hosts public compliance and documentation pages under `docs/`:
-- **Landing Page**: [KharchMate Home](https://nipuldaki.github.io/KharchMate/)
-- **Privacy Policy**: [Privacy Policy](https://nipuldaki.github.io/KharchMate/privacy.html)
-- **Terms of Service**: [Terms of Service](https://nipuldaki.github.io/KharchMate/terms.html)
-- **Help & Support**: [Help & Support](https://nipuldaki.github.io/KharchMate/support.html)
-- **Data Deletion Policy**: [Data Deletion Request](https://nipuldaki.github.io/KharchMate/data-deletion.html)
+KharchMate hosts public compliance and documentation pages under `docs/` (live at `nexora-lab.in`):
+- **Landing Page**: [KharchMate Home](https://nexora-lab.in)
+- **Privacy Policy**: [Privacy Policy](https://nexora-lab.in/docs/privacy)
+- **Terms of Service**: [Terms of Service](https://nexora-lab.in/docs/terms)
+- **Help & Support**: [Help & Support](https://nexora-lab.in/docs/support)
+- **Data Deletion Policy**: [Data Deletion Request](https://nexora-lab.in/docs/data-deletion)
 
 ---
 

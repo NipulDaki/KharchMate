@@ -12,6 +12,7 @@ enum AppRoutes {
   transactionDetails,
   report,
   budget,
+  recurringTransactions,
   settings,
   categories,
   addCategory,
@@ -46,6 +47,8 @@ extension AppRouteExtension on AppRoutes {
         return '/report';
       case AppRoutes.budget:
         return '/budget';
+      case AppRoutes.recurringTransactions:
+        return '/recurring-transactions';
       case AppRoutes.settings:
         return '/settings';
       case AppRoutes.categories:
@@ -87,6 +90,8 @@ extension AppRouteExtension on AppRoutes {
         return 'Report';
       case AppRoutes.budget:
         return 'Budget';
+      case AppRoutes.recurringTransactions:
+        return 'RecurringTransactions';
       case AppRoutes.settings:
         return 'Settings';
       case AppRoutes.categories:

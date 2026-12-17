@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:kharch_mate/database/database_constants.dart';
+import 'package:kharch_mate/helper/currency_helper.dart';
 import 'package:kharch_mate/models/category.dart';
 import 'package:kharch_mate/resources/app_colors.dart';
 
@@ -80,6 +81,7 @@ class TransactionItem {
     DateTime? date,
     String? note,
     String? receiptImagePath,
+    bool clearReceiptImage = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -96,7 +98,8 @@ class TransactionItem {
       paymentMethodName: paymentMethodName ?? this.paymentMethodName,
       date: date ?? this.date,
       note: note ?? this.note,
-      receiptImagePath: receiptImagePath ?? this.receiptImagePath,
+      receiptImagePath:
+          clearReceiptImage ? null : (receiptImagePath ?? this.receiptImagePath),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -121,13 +124,12 @@ class TransactionItem {
   }
 
   String formattedAmount({String currencySymbol = '₹'}) {
-    final formatter = NumberFormat('#,##,###.##');
-    final formattedNum = formatter.format(amount);
-    if (type == TransactionType.income) {
-      return '+ $currencySymbol$formattedNum';
-    } else {
-      return '- $currencySymbol$formattedNum';
-    }
+    return CurrencyHelper.formatAmount(
+      amount,
+      symbol: currencySymbol,
+      showSign: true,
+      isIncome: type == TransactionType.income,
+    );
   }
 
   Color get categoryColorValue {

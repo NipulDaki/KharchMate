@@ -39,4 +39,53 @@ void main() {
     expect(diff.inHours, greaterThanOrEqualTo(23));
     expect(diff.inHours, lessThanOrEqualTo(24));
   });
+
+  test('grantAdFreePass does not extend if already active', () async {
+    await adService.grantAdFreePass();
+    final firstExpiry = adService.adFreeUntil;
+
+    final secondAttempt = await adService.grantAdFreePass();
+    expect(secondAttempt, isFalse);
+    expect(adService.adFreeUntil, equals(firstExpiry));
+  });
+
+  test('remainingAdFreeText returns Inactive when not ad-free', () {
+    expect(adService.remainingAdFreeText, equals('Inactive'));
+  });
+
+  test('isAppOpenAdAvailable is false initially when no ad loaded', () {
+    expect(adService.isAppOpenAdAvailable, isFalse);
+  });
+
+  test('Ad-Free pass suppresses App Open Ad availability', () async {
+    await adService.grantAdFreePass();
+    expect(adService.isAdFree, isTrue);
+    expect(adService.isAppOpenAdAvailable, isFalse);
+  });
+
+  test('shouldAllowTestAds disables test ads in production release mode', () {
+    const prodConfig = AppConfig(environment: AppEnvironment.production);
+    const devConfig = AppConfig(environment: AppEnvironment.development);
+    const stagingConfig = AppConfig(environment: AppEnvironment.staging);
+
+    expect(
+      AdService.shouldAllowTestAds(appConfig: prodConfig, isDebugMode: false),
+      isFalse,
+    );
+    expect(
+      AdService.shouldAllowTestAds(appConfig: prodConfig, isDebugMode: true),
+      isTrue,
+    );
+    expect(
+      AdService.shouldAllowTestAds(appConfig: devConfig, isDebugMode: false),
+      isTrue,
+    );
+    expect(
+      AdService.shouldAllowTestAds(
+        appConfig: stagingConfig,
+        isDebugMode: false,
+      ),
+      isTrue,
+    );
+  });
 }

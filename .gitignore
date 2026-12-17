@@ -33,3 +33,5 @@ key.properties
 **/*.keystore
 **/*.jks
 
+# Widget Preview related
+.widget_preview/

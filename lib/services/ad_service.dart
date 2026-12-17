@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:kharch_mate/di/service_locator.dart';
 import 'package:kharch_mate/environment/app_environment.dart';
+import 'package:kharch_mate/services/analytics_service.dart';
 import 'package:kharch_mate/services/secure_storage_service.dart';
 
 /// Centralized service handling Google AdMob Banners, Rewarded Video Ads,
@@ -12,6 +14,7 @@ class AdService {
 
   final SecureStorageService storageService;
   final AppConfig appConfig;
+
   DateTime? _adFreeUntil;
   Timer? _expiryTimer;
   final StreamController<bool> _adFreeController =
@@ -19,15 +22,17 @@ class AdService {
 
   RewardedAd? _rewardedAd;
   bool _isRewardedAdLoading = false;
+  Completer<bool>? _rewardedCompleter;
 
   AppOpenAd? _appOpenAd;
   bool _isAppOpenAdLoading = false;
-  DateTime? _appOpenLoadTime;
   bool _isShowingAppOpenAd = false;
   Completer<bool>? _appOpenCompleter;
 
-  AdService({required this.storageService, AppConfig? appConfig})
-    : appConfig = appConfig ?? AppConfig.current;
+  AdService({
+    required this.storageService,
+    AppConfig? appConfig,
+  }) : appConfig = appConfig ?? AppConfig.current;
 
   /// Stream that emits whenever the ad-free status changes.
   Stream<bool> get onAdFreeChanged => _adFreeController.stream;
@@ -59,20 +64,40 @@ class AdService {
     }
   }
 
+  /// Returns whether test device configuration and test ad unit fallbacks
+  /// should be used for the given environment and build mode.
+  @visibleForTesting
+  static bool shouldAllowTestAds({
+    required AppConfig appConfig,
+    bool isDebugMode = kDebugMode,
+  }) {
+    return isDebugMode || !appConfig.isProduction;
+  }
+
+  /// Whether test device configuration and test ad unit fallbacks are allowed.
+  /// Disabled in production release builds so only real ad inventory is requested.
+  bool get allowTestAds => shouldAllowTestAds(appConfig: appConfig);
+
   /// Initialize AdMob SDK and restore stored ad-free status.
   Future<void> init() async {
-    // 1. Initialize Google Mobile Ads SDK safely
+    // 1. Restore saved ad-free expiration timestamp first
+    await _loadAdFreeStatus();
+
+    // 2. Initialize Google Mobile Ads SDK safely
     try {
       await MobileAds.instance.initialize();
 
-      // Configure test device IDs so test ads are allowed on physical testing devices
-      await MobileAds.instance.updateRequestConfiguration(
-        RequestConfiguration(
-          testDeviceIds: [
-            'BC529CCD929EBB70806A5186108A7998', // Physical testing device
-          ],
-        ),
-      );
+      // Configure test device IDs only outside production release builds so
+      // live store builds send real ad requests for app-ads.txt verification.
+      if (allowTestAds) {
+        await MobileAds.instance.updateRequestConfiguration(
+          RequestConfiguration(
+            testDeviceIds: [
+              'BC529CCD929EBB70806A5186108A7998', // Physical testing device
+            ],
+          ),
+        );
+      }
 
       // Preload App Open ad and Rewarded Video ad
       loadAppOpenAd();
@@ -80,9 +105,6 @@ class AdService {
     } catch (e) {
       debugPrint('AdMob SDK initialization warning: $e');
     }
-
-    // 2. Restore saved ad-free expiration timestamp
-    await _loadAdFreeStatus();
   }
 
   /// Reload stored ad-free status from secure storage.
@@ -136,6 +158,16 @@ class AdService {
       );
     } catch (_) {}
 
+    // Dispose cached App Open ad to free up memory and respect ad-free pass
+    _appOpenAd?.dispose();
+    _appOpenAd = null;
+
+    if (serviceLocator.isRegistered<AnalyticsService>()) {
+      serviceLocator<AnalyticsService>().logBannerAdHidden(
+        durationDays: duration.inDays,
+      );
+    }
+
     _scheduleExpiryTimer();
     _notifyAdFreeChanged();
     return true;
@@ -163,10 +195,29 @@ class AdService {
     VoidCallback? onLoaded,
     Function(LoadAdError)? onFailed,
   }) {
-    if (_rewardedAd != null || _isRewardedAdLoading) return;
+    if (_rewardedAd != null) {
+      onLoaded?.call();
+      return;
+    }
+
+    if (_isRewardedAdLoading) {
+      if (_rewardedCompleter != null) {
+        _rewardedCompleter!.future.then((success) {
+          if (success) {
+            onLoaded?.call();
+          } else {
+            onFailed?.call(
+              LoadAdError(0, 'AdMob', 'Rewarded ad failed to load', null),
+            );
+          }
+        });
+      }
+      return;
+    }
 
     final adUnitId = overrideAdUnitId ?? appConfig.rewardedAdUnitId;
     _isRewardedAdLoading = true;
+    _rewardedCompleter = Completer<bool>();
     try {
       RewardedAd.load(
         adUnitId: adUnitId,
@@ -174,14 +225,23 @@ class AdService {
         rewardedAdLoadCallback: RewardedAdLoadCallback(
           onAdLoaded: (ad) {
             _rewardedAd = ad;
+            _rewardedAd!.onPaidEvent = (ad, valueMicros, precision, currencyCode) {
+              _reportPaidEvent(
+                adFormat: 'Rewarded',
+                adUnitName: ad.adUnitId,
+                valueMicros: valueMicros,
+                currencyCode: currencyCode,
+              );
+            };
             _isRewardedAdLoading = false;
+            if (_rewardedCompleter != null && !_rewardedCompleter!.isCompleted) {
+              _rewardedCompleter!.complete(true);
+            }
             onLoaded?.call();
           },
           onAdFailedToLoad: (error) {
-            _rewardedAd = null;
-            _isRewardedAdLoading = false;
             debugPrint('Rewarded ad ($adUnitId) failed to load: ${error.message}');
-            if (adUnitId != appConfig.testRewardedAdUnitId) {
+            if (allowTestAds && adUnitId != appConfig.testRewardedAdUnitId) {
               loadRewardedAd(
                 overrideAdUnitId: appConfig.testRewardedAdUnitId,
                 onLoaded: onLoaded,
@@ -189,12 +249,20 @@ class AdService {
               );
               return;
             }
+            _rewardedAd = null;
+            _isRewardedAdLoading = false;
+            if (_rewardedCompleter != null && !_rewardedCompleter!.isCompleted) {
+              _rewardedCompleter!.complete(false);
+            }
             onFailed?.call(error);
           },
         ),
       );
     } catch (e) {
       _isRewardedAdLoading = false;
+      if (_rewardedCompleter != null && !_rewardedCompleter!.isCompleted) {
+        _rewardedCompleter!.complete(false);
+      }
       debugPrint('AdMob loadRewardedAd error: $e');
     }
   }
@@ -216,7 +284,7 @@ class AdService {
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
         _rewardedAd = null;
-        loadRewardedAd(); // Preload next
+        loadRewardedAd();
         onDismissed?.call();
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
@@ -229,6 +297,9 @@ class AdService {
 
     _rewardedAd!.show(
       onUserEarnedReward: (AdWithoutView ad, RewardItem reward) async {
+        if (serviceLocator.isRegistered<AnalyticsService>()) {
+          serviceLocator<AnalyticsService>().logRewardedAdCompleted(durationDays: 1);
+        }
         await grantAdFreePass(duration: const Duration(days: 1));
         onUserEarnedReward();
       },
@@ -255,6 +326,14 @@ class AdService {
           ad.dispose();
           onAdFailedToLoad(error);
         },
+        onPaidEvent: (ad, valueMicros, precision, currencyCode) {
+          _reportPaidEvent(
+            adFormat: 'Banner',
+            adUnitName: ad.adUnitId,
+            valueMicros: valueMicros,
+            currencyCode: currencyCode,
+          );
+        },
       ),
     )..load();
   }
@@ -265,13 +344,8 @@ class AdService {
 
   bool _hasShownAppOpenAdOnLaunch = false;
 
-  /// Whether an App Open ad is loaded, not expired (< 4 hrs), and ready to display.
-  bool get isAppOpenAdAvailable {
-    return !isAdFree &&
-        _appOpenAd != null &&
-        _appOpenLoadTime != null &&
-        DateTime.now().difference(_appOpenLoadTime!) < const Duration(hours: 4);
-  }
+  /// Whether an App Open ad is loaded and ready to display.
+  bool get isAppOpenAdAvailable => !isAdFree && _appOpenAd != null;
 
   /// Whether an App Open ad is currently loading.
   bool get isAppOpenAdLoading => _isAppOpenAdLoading;
@@ -318,7 +392,14 @@ class AdService {
         adLoadCallback: AppOpenAdLoadCallback(
           onAdLoaded: (ad) {
             _appOpenAd = ad;
-            _appOpenLoadTime = DateTime.now();
+            _appOpenAd!.onPaidEvent = (ad, valueMicros, precision, currencyCode) {
+              _reportPaidEvent(
+                adFormat: 'AppOpen',
+                adUnitName: ad.adUnitId,
+                valueMicros: valueMicros,
+                currencyCode: currencyCode,
+              );
+            };
             _isAppOpenAdLoading = false;
             debugPrint('AppOpenAd loaded successfully ($adUnitId).');
             if (_appOpenCompleter != null && !_appOpenCompleter!.isCompleted) {
@@ -331,8 +412,8 @@ class AdService {
               'AppOpenAd ($adUnitId) failed to load: ${error.message} (code: ${error.code})',
             );
 
-            // Fallback to Google test AppOpenAd unit if configured ad unit failed (e.g. 403 or code 3)
-            if (adUnitId != appConfig.testAppOpenAdUnitId) {
+            // Fallback to Google test AppOpenAd unit outside production release builds
+            if (allowTestAds && adUnitId != appConfig.testAppOpenAdUnitId) {
               debugPrint(
                 'Retrying AppOpenAd with Google test unit: ${appConfig.testAppOpenAdUnitId}',
               );
@@ -345,7 +426,6 @@ class AdService {
             }
 
             _appOpenAd = null;
-            _appOpenLoadTime = null;
             _isAppOpenAdLoading = false;
             if (_appOpenCompleter != null && !_appOpenCompleter!.isCompleted) {
               _appOpenCompleter!.complete(false);
@@ -379,7 +459,6 @@ class AdService {
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
         _appOpenAd = null;
-        _appOpenLoadTime = null;
         _isShowingAppOpenAd = false;
         onComplete?.call();
         loadAppOpenAd(); // Preload next ad
@@ -388,7 +467,6 @@ class AdService {
         debugPrint('AppOpenAd failed to show: ${error.message}');
         ad.dispose();
         _appOpenAd = null;
-        _appOpenLoadTime = null;
         _isShowingAppOpenAd = false;
         onComplete?.call();
         loadAppOpenAd();
@@ -422,13 +500,36 @@ class AdService {
     if (_isAppOpenAdLoading && _appOpenCompleter != null) {
       try {
         final success = await _appOpenCompleter!.future.timeout(timeout);
-        if (success && isAppOpenAdAvailable) {
+        if (success && isAppOpenAdAvailable && !_hasShownAppOpenAdOnLaunch) {
           _hasShownAppOpenAdOnLaunch = true;
           showAppOpenAd(onComplete: onDismissed);
         }
       } catch (e) {
         debugPrint('AppOpenAd dashboard wait timeout or error: $e');
       }
+    }
+  }
+
+  /// Shows the AppOpenAd when the app returns from background to foreground.
+  /// Evaluates [canShowCheck] (e.g. route safety, active dialogs) before presenting.
+  Future<void> showAppOpenAdOnResume({
+    bool Function()? canShowCheck,
+    VoidCallback? onDismissed,
+  }) async {
+    if (isAdFree || _isShowingAppOpenAd) {
+      return;
+    }
+
+    // Check if the current route / UI state is safe for ads
+    if (canShowCheck != null && !canShowCheck()) {
+      debugPrint('AppOpenAd on resume suppressed by route or UI safety check.');
+      return;
+    }
+
+    if (isAppOpenAdAvailable) {
+      showAppOpenAd(onComplete: onDismissed);
+    } else if (!_isAppOpenAdLoading) {
+      loadAppOpenAd();
     }
   }
 
@@ -461,6 +562,23 @@ class AdService {
     } else {
       onComplete();
       loadAppOpenAd();
+    }
+  }
+
+  /// Sends Impression-Level Ad Revenue (ILR) data to Firebase Analytics
+  void _reportPaidEvent({
+    required String adFormat,
+    required String adUnitName,
+    required double valueMicros,
+    required String currencyCode,
+  }) {
+    if (serviceLocator.isRegistered<AnalyticsService>()) {
+      serviceLocator<AnalyticsService>().logAdImpression(
+        adFormat: adFormat,
+        adUnitName: adUnitName,
+        value: valueMicros / 1000000.0,
+        currency: currencyCode,
+      );
     }
   }
 
