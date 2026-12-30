@@ -24,6 +24,9 @@ class SecureStorageService {
   static const String keyAppLockPin = 'app_lock_pin_v1';
   static const String keyAppLockBiometricEnabled =
       'app_lock_biometric_enabled_v1';
+  static const String keySmsDraftsEnabled = 'sms_drafts_enabled_v1';
+  static const String keySmsDraftsDismissedIds =
+      'sms_drafts_dismissed_ids_v1';
 
   Future writeSecureData(String key, dynamic value) async {
     final strVal = value.toString();

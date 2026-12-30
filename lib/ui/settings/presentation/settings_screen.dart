@@ -19,6 +19,7 @@ import 'package:kharch_mate/services/app_lock_service.dart';
 import 'package:kharch_mate/services/database_service.dart';
 import 'package:kharch_mate/services/notification_service.dart';
 import 'package:kharch_mate/services/secure_storage_service.dart';
+import 'package:kharch_mate/services/sms_draft_service.dart';
 import 'package:kharch_mate/services/theme_service.dart';
 import 'package:kharch_mate/ui/lock/presentation/pin_setup_sheet.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
@@ -35,6 +36,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final ThemeService _themeService;
   AdService? _adService;
   AppLockService? _appLockService;
+  SmsDraftService? _smsDraftService;
   UserProfile? _userProfile;
   bool _isDarkMode = false;
   bool _canUseBiometrics = false;
@@ -75,6 +77,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (serviceLocator.isRegistered<AppLockService>()) {
       _appLockService = serviceLocator<AppLockService>();
       _loadBiometricSupport();
+    }
+
+    if (serviceLocator.isRegistered<SmsDraftService>()) {
+      _smsDraftService = serviceLocator<SmsDraftService>();
     }
 
     // Show coach mark tutorial on first install/visit
@@ -171,6 +177,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await _themeService.toggleDarkMode(value);
       _userProfile = _userProfile?.copyWith(isDarkMode: value);
     } catch (_) {}
+  }
+
+  Future<void> _toggleSmsDrafts(bool enable) async {
+    final smsService = _smsDraftService;
+    if (smsService == null) return;
+
+    final updated = await smsService.setEnabled(enable);
+    if (!mounted) return;
+    setState(() {});
+
+    if (enable && !updated) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'SMS permission is required to detect local bank/UPI drafts.',
+          ),
+          backgroundColor: AppColors.expense,
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          enable
+              ? 'Offline Bank/UPI SMS drafts enabled.'
+              : 'Bank/UPI SMS drafts disabled.',
+        ),
+        backgroundColor: enable ? AppColors.income : null,
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   Future<void> _loadBiometricSupport() async {
@@ -790,6 +830,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           onTap: _changeAppLockPin,
                         ),
                       ],
+                      const Divider(
+                        height: 1,
+                        indent: 64,
+                        color: AppColors.dividerColor,
+                      ),
+                    ],
+
+                    // 4c. Android Bank / UPI SMS Drafts (Opt-in)
+                    if (_smsDraftService != null &&
+                        _smsDraftService!.isSupported) ...[
+                      _buildSwitchTile(
+                        icon: Icons.sms_outlined,
+                        title: 'Bank / UPI SMS Drafts',
+                        subtitle:
+                            'Opt-in offline regex parser for quick expense drafts',
+                        value: _smsDraftService!.isEnabled,
+                        onChanged: _toggleSmsDrafts,
+                      ),
                       const Divider(
                         height: 1,
                         indent: 64,

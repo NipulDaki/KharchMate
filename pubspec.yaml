@@ -59,6 +59,7 @@ dependencies:
   material_ui: ^1.14.0
   cupertino_ui: ^1.1.8
   local_auth: ^3.0.4
+  quick_actions: ^1.1.1
 
 dev_dependencies:
   flutter_test:

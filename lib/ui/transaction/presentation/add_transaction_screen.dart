@@ -26,10 +26,31 @@ import 'package:kharch_mate/widgets/dashboard_banner_ad_widget.dart';
 import 'package:kharch_mate/widgets/receipt_preview_dialog.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 
+/// Optional launch arguments for [AddTransactionScreen] when opened from
+/// app shortcuts, home screen widgets, or prefilled SMS drafts.
+class AddTransactionLaunchArgs {
+  const AddTransactionLaunchArgs({
+    this.initialTransaction,
+    this.initialType,
+    this.autoScanBill = false,
+  });
+
+  final TransactionItem? initialTransaction;
+  final TransactionType? initialType;
+  final bool autoScanBill;
+}
+
 class AddTransactionScreen extends StatefulWidget {
   final TransactionItem? initialTransaction;
+  final TransactionType? initialType;
+  final bool autoScanBill;
 
-  const AddTransactionScreen({super.key, this.initialTransaction});
+  const AddTransactionScreen({
+    super.key,
+    this.initialTransaction,
+    this.initialType,
+    this.autoScanBill = false,
+  });
 
   @override
   State<AddTransactionScreen> createState() => _AddTransactionScreenState();
@@ -98,6 +119,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       if (tx.paymentMethodName != null) {
         _selectedPaymentMode = PaymentMode.fromString(tx.paymentMethodName!);
       }
+    } else if (widget.initialType != null) {
+      _selectedType = widget.initialType!;
     }
     _loadInitialData();
     _userProfileSubscription = _dbService.onUserProfileChanged.listen((
@@ -110,7 +133,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       }
     });
 
-    if (!isEditing) {
+    if (widget.autoScanBill) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _showScanSourceSheet();
+        }
+      });
+    } else if (!isEditing) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _initTransactionCoachMarks();
       });

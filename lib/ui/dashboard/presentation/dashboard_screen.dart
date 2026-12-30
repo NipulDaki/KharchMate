@@ -18,8 +18,12 @@ import 'package:kharch_mate/resources/app_dimension.dart';
 import 'package:kharch_mate/router/app_routes.dart';
 import 'package:kharch_mate/services/ad_service.dart';
 import 'package:kharch_mate/services/database_service.dart';
+import 'package:kharch_mate/services/quick_action_service.dart';
 import 'package:kharch_mate/services/recurring_transaction_service.dart';
 import 'package:kharch_mate/services/secure_storage_service.dart';
+import 'package:kharch_mate/services/sms_draft_service.dart';
+import 'package:kharch_mate/services/sms_transaction_parser.dart';
+import 'package:kharch_mate/ui/transaction/presentation/add_transaction_screen.dart';
 import 'package:kharch_mate/widgets/dashboard_banner_ad_widget.dart';
 import 'package:kharch_mate/widgets/month_year_picker_sheet.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
@@ -42,6 +46,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   BudgetItem? _overallBudget;
   List<BudgetItem> _categoryBudgets = [];
   List<RecurringTransaction> _upcomingBills = [];
+  List<SmsTransactionDraft> _pendingSmsDrafts = [];
   final bool _isBalanceVisible = true;
   DateTime _selectedDate = DateTime.now();
   int _touchedPieIndex = -1;
@@ -84,7 +89,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showAppOpenAdIfAvailable();
       _initDashboardCoachMark();
+      _handlePendingQuickAction();
     });
+  }
+
+  Future<void> _handlePendingQuickAction() async {
+    if (!serviceLocator.isRegistered<QuickActionService>()) return;
+    final quickActionService = serviceLocator<QuickActionService>();
+    final pendingAction = quickActionService.consumePendingAction();
+    if (pendingAction != null && mounted) {
+      await quickActionService.navigateForAction(pendingAction);
+    }
   }
 
   void _initDashboardCoachMark() {
@@ -190,6 +205,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         withinDays: 30,
         limit: 3,
       );
+      final smsDrafts = serviceLocator.isRegistered<SmsDraftService>()
+          ? await serviceLocator<SmsDraftService>().fetchPendingDrafts()
+          : const <SmsTransactionDraft>[];
 
       if (mounted) {
         setState(() {
@@ -199,10 +217,214 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _overallBudget = overallBudget;
           _categoryBudgets = categoryBudgets;
           _upcomingBills = upcomingBills;
+          _pendingSmsDrafts = smsDrafts;
           _touchedPieIndex = -1;
         });
       }
     } catch (_) {}
+  }
+
+  Widget _buildSmsDraftCard(ThemeData theme) {
+    final colors = context.colors;
+    final draft = _pendingSmsDrafts.first;
+    final subtitleParts = <String>[
+      if (draft.merchant != null && draft.merchant!.isNotEmpty) draft.merchant!,
+      if (draft.sender.isNotEmpty) draft.sender,
+      DateFormat('dd MMM, hh:mm a').format(draft.date),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(AppDimens.dimen16),
+      decoration: BoxDecoration(
+        color: colors.cardBackground,
+        borderRadius: BorderRadius.circular(AppDimens.dimen16),
+        border: Border.all(color: colors.primary.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: colors.primaryBackground,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.sms_outlined,
+                  color: colors.primary,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      draft.headline,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitleParts.join(' • '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: () => _dismissSmsDraft(draft),
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: colors.textHint,
+                ),
+                tooltip: 'Dismiss',
+                constraints: const BoxConstraints(),
+                padding: const EdgeInsets.all(4),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => _editSmsDraft(draft),
+                child: Text(
+                  'Edit',
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: colors.primary,
+                  foregroundColor: AppColors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: () => _confirmSmsDraft(draft),
+                icon: const Icon(Icons.check_rounded, size: 16),
+                label: const Text(
+                  'Log Now',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmSmsDraft(SmsTransactionDraft draft) async {
+    final categories = draft.type == TransactionType.income
+        ? await _dbService.getIncomeCategories()
+        : await _dbService.getExpenseCategories();
+
+    if (categories.isEmpty) {
+      await _editSmsDraft(draft);
+      return;
+    }
+
+    final category = categories.first;
+    final now = DateTime.now();
+    await _dbService.insertTransaction(
+      TransactionItem(
+        title: draft.merchant ?? category.name,
+        amount: draft.amount,
+        type: draft.type,
+        categoryId: category.id ?? 0,
+        categoryName: category.name,
+        categoryIcon: category.icon,
+        categoryColor: category.color,
+        paymentMethodName: draft.paymentMode.displayName,
+        date: draft.date,
+        note: draft.merchant ?? 'Logged from SMS draft',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    if (serviceLocator.isRegistered<SmsDraftService>()) {
+      await serviceLocator<SmsDraftService>().markDraftHandled(draft.id);
+    }
+
+    if (mounted) {
+      setState(() {
+        _pendingSmsDrafts.removeWhere((d) => d.id == draft.id);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${draft.headline.replaceAll('?', '')} logged!'),
+          backgroundColor: AppColors.income,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      _loadDashboardData();
+    }
+  }
+
+  Future<void> _editSmsDraft(SmsTransactionDraft draft) async {
+    final now = DateTime.now();
+    final prefilled = TransactionItem(
+      title: draft.merchant,
+      amount: draft.amount,
+      type: draft.type,
+      categoryId: 0,
+      paymentMethodName: draft.paymentMode.displayName,
+      date: draft.date,
+      note: draft.merchant,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    await context.push(
+      AppRoutes.addTransaction.path,
+      extra: AddTransactionLaunchArgs(
+        initialTransaction: prefilled,
+        initialType: draft.type,
+      ),
+    );
+
+    if (serviceLocator.isRegistered<SmsDraftService>()) {
+      await serviceLocator<SmsDraftService>().markDraftHandled(draft.id);
+    }
+    if (mounted) {
+      setState(() {
+        _pendingSmsDrafts.removeWhere((d) => d.id == draft.id);
+      });
+    }
+  }
+
+  Future<void> _dismissSmsDraft(SmsTransactionDraft draft) async {
+    if (serviceLocator.isRegistered<SmsDraftService>()) {
+      await serviceLocator<SmsDraftService>().markDraftHandled(draft.id);
+    }
+    if (mounted) {
+      setState(() {
+        _pendingSmsDrafts.removeWhere((d) => d.id == draft.id);
+      });
+    }
   }
 
   Future<void> _quickLogUpcomingBill(RecurringTransaction rule) async {
@@ -372,6 +594,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                     // Upcoming Bills & Recurring Schedules Card
                     _buildUpcomingBillsCard(theme),
+
+                    if (_pendingSmsDrafts.isNotEmpty) ...[
+                      const SizedBox(height: AppDimens.dimen12),
+                      _buildSmsDraftCard(theme),
+                    ],
 
                     const SizedBox(height: AppDimens.dimen16),
 

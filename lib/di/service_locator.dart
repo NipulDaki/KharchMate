@@ -11,8 +11,10 @@ import 'package:kharch_mate/services/bill_scanner_service.dart';
 import 'package:kharch_mate/services/budget_alert_service.dart';
 import 'package:kharch_mate/services/database_service.dart';
 import 'package:kharch_mate/services/notification_service.dart';
+import 'package:kharch_mate/services/quick_action_service.dart';
 import 'package:kharch_mate/services/recurring_transaction_service.dart';
 import 'package:kharch_mate/services/secure_storage_service.dart';
+import 'package:kharch_mate/services/sms_draft_service.dart';
 import 'package:kharch_mate/services/theme_service.dart';
 
 final serviceLocator = GetIt.instance;
@@ -46,6 +48,14 @@ Future<void> setupServiceLocator({AppConfig? config}) async {
 
   final appLockService = AppLockService(storageService: secureStorage);
   await appLockService.init();
+
+  final smsDraftService = SmsDraftService(storageService: secureStorage);
+  await smsDraftService.init();
+
+  final quickActionService = QuickActionService(
+    databaseService: databaseService,
+  );
+  await quickActionService.init();
 
   final notificationService = NotificationService();
   await notificationService.init();
@@ -86,6 +96,9 @@ Future<void> setupServiceLocator({AppConfig? config}) async {
     ..registerSingleton<SecureStorageService>(secureStorage)
     // App Lock (Biometric + 4-digit PIN) service
     ..registerSingleton<AppLockService>(appLockService)
+    // Opt-in Android SMS Drafts & Quick Actions services
+    ..registerSingleton<SmsDraftService>(smsDraftService)
+    ..registerSingleton<QuickActionService>(quickActionService)
     // AdMob Ads & Reward Service
     ..registerSingleton<AdService>(adService)
     // Local Notification, Budget Alert & Recurring Services

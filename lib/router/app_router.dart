@@ -193,9 +193,19 @@ class AppRouter {
       GoRoute(
         name: AppRoutes.addTransaction.name,
         path: AppRoutes.addTransaction.path,
-        builder: (context, state) => AddTransactionScreen(
-          initialTransaction: state.extra as TransactionItem?,
-        ),
+        builder: (context, state) {
+          final extra = state.extra;
+          if (extra is AddTransactionLaunchArgs) {
+            return AddTransactionScreen(
+              initialTransaction: extra.initialTransaction,
+              initialType: extra.initialType,
+              autoScanBill: extra.autoScanBill,
+            );
+          }
+          return AddTransactionScreen(
+            initialTransaction: extra as TransactionItem?,
+          );
+        },
       ),
       GoRoute(
         name: AppRoutes.transactionDetails.name,
