@@ -15,10 +15,12 @@ import 'package:kharch_mate/resources/app_dimension.dart';
 import 'package:kharch_mate/router/app_routes.dart';
 import 'package:kharch_mate/services/ad_service.dart';
 import 'package:kharch_mate/services/analytics_service.dart';
+import 'package:kharch_mate/services/app_lock_service.dart';
 import 'package:kharch_mate/services/database_service.dart';
 import 'package:kharch_mate/services/notification_service.dart';
 import 'package:kharch_mate/services/secure_storage_service.dart';
 import 'package:kharch_mate/services/theme_service.dart';
+import 'package:kharch_mate/ui/lock/presentation/pin_setup_sheet.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -32,8 +34,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final DatabaseService _dbService;
   late final ThemeService _themeService;
   AdService? _adService;
+  AppLockService? _appLockService;
   UserProfile? _userProfile;
   bool _isDarkMode = false;
+  bool _canUseBiometrics = false;
   String _appVersion = '1.0';
   StreamSubscription<UserProfile>? _userProfileSubscription;
   StreamSubscription<bool>? _adFreeSubscription;
@@ -66,6 +70,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       });
       // Preload rewarded ad so it's ready when user wants to watch
       _adService!.loadRewardedAd();
+    }
+
+    if (serviceLocator.isRegistered<AppLockService>()) {
+      _appLockService = serviceLocator<AppLockService>();
+      _loadBiometricSupport();
     }
 
     // Show coach mark tutorial on first install/visit
@@ -162,6 +171,164 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await _themeService.toggleDarkMode(value);
       _userProfile = _userProfile?.copyWith(isDarkMode: value);
     } catch (_) {}
+  }
+
+  Future<void> _loadBiometricSupport() async {
+    final canUse = await _appLockService?.canUseBiometrics() ?? false;
+    if (mounted) {
+      setState(() => _canUseBiometrics = canUse);
+    }
+  }
+
+  Future<void> _toggleAppLock(bool enable) async {
+    final lockService = _appLockService;
+    if (lockService == null) return;
+
+    if (enable) {
+      final pin = await showPinSetupSheet(
+        context: context,
+        mode: PinSheetMode.create,
+      );
+      if (pin == null || !mounted) return;
+
+      bool enableBiometric = false;
+      if (_canUseBiometrics) {
+        enableBiometric = await _askEnableBiometrics();
+      }
+
+      await lockService.enableWithPin(pin, enableBiometric: enableBiometric);
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('App Lock enabled to protect your data & receipts.'),
+            backgroundColor: AppColors.income,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+
+    // Verify identity before disabling App Lock.
+    bool verified = false;
+    if (lockService.isBiometricEnabled && _canUseBiometrics) {
+      verified = await lockService.authenticateWithBiometrics(
+        reason: 'Authenticate to disable App Lock',
+      );
+    }
+    if (!verified && mounted) {
+      final pin = await showPinSetupSheet(
+        context: context,
+        mode: PinSheetMode.verify,
+        appLockService: lockService,
+      );
+      verified = pin != null;
+    }
+
+    if (!verified || !mounted) return;
+    await lockService.disable();
+    if (mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('App Lock disabled.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<bool> _askEnableBiometrics() async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final colors = ctx.colors;
+        return AlertDialog(
+          backgroundColor: colors.cardBackground,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Text(
+            'Enable Biometric Unlock?',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: colors.textPrimary,
+            ),
+          ),
+          content: Text(
+            'Use Fingerprint or Face ID for faster access alongside your 4-digit PIN.',
+            style: TextStyle(color: colors.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(
+                'PIN Only',
+                style: TextStyle(color: colors.textSecondary),
+              ),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.primary,
+                foregroundColor: AppColors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Enable'),
+            ),
+          ],
+        );
+      },
+    );
+    if (result != true) return false;
+    return await _appLockService?.authenticateWithBiometrics(
+          reason: 'Verify biometrics to enable unlock',
+        ) ??
+        false;
+  }
+
+  Future<void> _toggleBiometricUnlock(bool enable) async {
+    final lockService = _appLockService;
+    if (lockService == null || !lockService.isEnabled) return;
+
+    if (enable) {
+      final verified = await lockService.authenticateWithBiometrics(
+        reason: 'Verify biometrics to enable unlock',
+      );
+      if (!verified) return;
+    }
+
+    await lockService.setBiometricEnabled(enable);
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _changeAppLockPin() async {
+    final lockService = _appLockService;
+    if (lockService == null || !lockService.isEnabled) return;
+
+    final newPin = await showPinSetupSheet(
+      context: context,
+      mode: PinSheetMode.change,
+      appLockService: lockService,
+    );
+    if (newPin == null || !mounted) return;
+
+    await lockService.updatePin(newPin);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('4-digit PIN updated successfully.'),
+          backgroundColor: AppColors.income,
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   Future<void> _showCurrencyPicker() async {
@@ -372,6 +539,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             onPressed: () async {
               Navigator.of(ctx).pop();
+              await _appLockService?.disable();
               await _dbService.deleteMyData();
               if (mounted) {
                 context.go(AppRoutes.welcome.path);
@@ -582,6 +750,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       indent: 64,
                       color: AppColors.dividerColor,
                     ),
+
+                    // 4b. App Lock (Biometric / 4-digit PIN)
+                    if (_appLockService != null) ...[
+                      _buildSwitchTile(
+                        icon: Icons.lock_outline_rounded,
+                        title: 'App Lock (PIN & Biometrics)',
+                        subtitle: _appLockService!.isEnabled
+                            ? (_appLockService!.isBiometricEnabled
+                                ? 'Protected with Fingerprint / Face ID & PIN'
+                                : 'Protected with 4-digit PIN')
+                            : 'Protect financial data & scanned receipts',
+                        value: _appLockService!.isEnabled,
+                        onChanged: _toggleAppLock,
+                      ),
+                      if (_appLockService!.isEnabled && _canUseBiometrics) ...[
+                        const Divider(
+                          height: 1,
+                          indent: 64,
+                          color: AppColors.dividerColor,
+                        ),
+                        _buildSwitchTile(
+                          icon: Icons.fingerprint_rounded,
+                          title: 'Fingerprint / Face ID',
+                          subtitle: 'Use biometrics to unlock KharchMate',
+                          value: _appLockService!.isBiometricEnabled,
+                          onChanged: _toggleBiometricUnlock,
+                        ),
+                      ],
+                      if (_appLockService!.isEnabled) ...[
+                        const Divider(
+                          height: 1,
+                          indent: 64,
+                          color: AppColors.dividerColor,
+                        ),
+                        _buildSettingsTile(
+                          icon: Icons.pin_outlined,
+                          title: 'Change 4-Digit PIN',
+                          onTap: _changeAppLockPin,
+                        ),
+                      ],
+                      const Divider(
+                        height: 1,
+                        indent: 64,
+                        color: AppColors.dividerColor,
+                      ),
+                    ],
 
                     // 5. Export Data (Commented out)
                     /*
@@ -1457,6 +1671,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildSwitchTile({
     required IconData icon,
     required String title,
+    String? subtitle,
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
@@ -1479,13 +1694,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(width: 14),
           Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: colors.textPrimary,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           CupertinoSwitch(

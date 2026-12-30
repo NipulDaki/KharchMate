@@ -79,6 +79,8 @@
 	<string>KharchMate needs photo library access to scan bills and receipts.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>KharchMate needs camera access to capture and scan bills and receipts.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>KharchMate uses Face ID to lock and protect your financial data and scanned receipts.</string>
 	<key>io.flutter.embedded_views_preview</key>
 	<true/>
 </dict>

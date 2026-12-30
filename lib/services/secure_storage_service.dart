@@ -20,6 +20,10 @@ class SecureStorageService {
       'app_open_ad_last_shown_timestamp_v1';
   static const String keyAppSessionCount = 'app_session_count_v1';
   static const String keyThemeMode = 'app_theme_mode_v1';
+  static const String keyAppLockEnabled = 'app_lock_enabled_v1';
+  static const String keyAppLockPin = 'app_lock_pin_v1';
+  static const String keyAppLockBiometricEnabled =
+      'app_lock_biometric_enabled_v1';
 
   Future writeSecureData(String key, dynamic value) async {
     final strVal = value.toString();
@@ -123,6 +127,13 @@ class SecureStorageService {
     await writeSecureData(keyCoachMarkAddTransaction, 'false');
     await writeSecureData(keyCoachMarkAddCategory, 'false');
     await writeSecureData(keyCoachMarkSettingsAdFree, 'false');
+  }
+
+  Future<void> deleteKey(String key) async {
+    _memoryCache.remove(key);
+    try {
+      await _storage.delete(key: key);
+    } catch (_) {}
   }
 
   Future<void> clearStorage() async {

@@ -4,6 +4,7 @@ import 'package:kharch_mate/environment/app_environment.dart';
 import 'package:kharch_mate/router/app_router.dart';
 import 'package:kharch_mate/services/ad_service.dart';
 import 'package:kharch_mate/services/analytics_service.dart';
+import 'package:kharch_mate/services/app_lock_service.dart';
 import 'package:kharch_mate/services/app_update_service.dart';
 import 'package:kharch_mate/services/bill_parser_service.dart';
 import 'package:kharch_mate/services/bill_scanner_service.dart';
@@ -43,6 +44,9 @@ Future<void> setupServiceLocator({AppConfig? config}) async {
   );
   await adService.init();
 
+  final appLockService = AppLockService(storageService: secureStorage);
+  await appLockService.init();
+
   final notificationService = NotificationService();
   await notificationService.init();
 
@@ -80,6 +84,8 @@ Future<void> setupServiceLocator({AppConfig? config}) async {
     ..registerSingleton<ThemeService>(themeService)
     // Secure storage service
     ..registerSingleton<SecureStorageService>(secureStorage)
+    // App Lock (Biometric + 4-digit PIN) service
+    ..registerSingleton<AppLockService>(appLockService)
     // AdMob Ads & Reward Service
     ..registerSingleton<AdService>(adService)
     // Local Notification, Budget Alert & Recurring Services

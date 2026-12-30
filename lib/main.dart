@@ -4,9 +4,11 @@ import 'package:kharch_mate/environment/app_environment.dart';
 import 'package:kharch_mate/helper/coach_mark_helper.dart';
 import 'package:kharch_mate/router/app_router.dart';
 import 'package:kharch_mate/services/ad_service.dart';
+import 'package:kharch_mate/services/app_lock_service.dart';
 import 'package:kharch_mate/services/app_update_service.dart';
 import 'package:kharch_mate/services/theme_service.dart';
 import 'package:kharch_mate/theme/themes.dart';
+import 'package:kharch_mate/ui/lock/presentation/app_lock_screen.dart';
 
 /// Application bootstrap entry point with customizable environment.
 Future<void> main({
@@ -56,6 +58,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void _handleAppPaused() {
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
+    if (serviceLocator.isRegistered<AppLockService>()) {
+      serviceLocator<AppLockService>().lockIfEnabled();
+    }
   }
 
   @override
@@ -80,7 +85,14 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         final isUpdateActive =
             serviceLocator.isRegistered<AppUpdateService>() &&
                 serviceLocator<AppUpdateService>().isUpdateInProgress;
-        return isSafeRoute && !isCoachMarkShowing && !isUpdateActive;
+        final isAppLocked =
+            serviceLocator.isRegistered<AppLockService>() &&
+                (serviceLocator<AppLockService>().isLocked ||
+                    serviceLocator<AppLockService>().isAuthenticating);
+        return isSafeRoute &&
+            !isCoachMarkShowing &&
+            !isUpdateActive &&
+            !isAppLocked;
       },
     );
   }
@@ -95,6 +107,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final themeService = serviceLocator<ThemeService>();
+    final appLockService = serviceLocator.isRegistered<AppLockService>()
+        ? serviceLocator<AppLockService>()
+        : null;
 
     return ListenableBuilder(
       listenable: themeService,
@@ -107,6 +122,25 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           routerConfig: AppRouter.router,
           debugShowCheckedModeBanner: AppConfig.current.isDevelopment,
           supportedLocales: const [Locale('en', '')],
+          builder: (context, child) {
+            final content = child ?? const SizedBox.shrink();
+            if (appLockService == null) return content;
+
+            return ListenableBuilder(
+              listenable: appLockService,
+              builder: (context, _) {
+                return Stack(
+                  children: [
+                    content,
+                    if (appLockService.isLocked)
+                      Positioned.fill(
+                        child: AppLockScreen(appLockService: appLockService),
+                      ),
+                  ],
+                );
+              },
+            );
+          },
         );
       },
     );
