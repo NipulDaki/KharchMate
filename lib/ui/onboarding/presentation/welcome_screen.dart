@@ -164,6 +164,18 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                                         item.imagePath,
                                         width: illustrationSize * 0.65,
                                         height: illustrationSize * 0.65,
+                                        cacheWidth: (illustrationSize *
+                                                0.65 *
+                                                MediaQuery.devicePixelRatioOf(
+                                                  context,
+                                                ))
+                                            .round(),
+                                        cacheHeight: (illustrationSize *
+                                                0.65 *
+                                                MediaQuery.devicePixelRatioOf(
+                                                  context,
+                                                ))
+                                            .round(),
                                         fit: BoxFit.cover,
                                         errorBuilder:
                                             (context, error, stackTrace) =>
@@ -178,6 +190,12 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                                       item.imagePath,
                                       width: illustrationSize * 0.85,
                                       height: illustrationSize * 0.85,
+                                      cacheWidth: (illustrationSize *
+                                              0.85 *
+                                              MediaQuery.devicePixelRatioOf(
+                                                context,
+                                              ))
+                                          .round(),
                                       fit: BoxFit.contain,
                                       errorBuilder:
                                           (context, error, stackTrace) => Icon(

@@ -31,15 +31,38 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late final AppLifecycleListener _lifecycleListener;
 
   @override
   void initState() {
     super.initState();
+    // Cap decoded image cache to 50 MB (down from 100 MB default) to stay well
+    // within Google Play's P90 bitmap/RSS memory thresholds.
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 50 << 20;
+    PaintingBinding.instance.imageCache.maximumSize = 200;
+    WidgetsBinding.instance.addObserver(this);
     _lifecycleListener = AppLifecycleListener(
       onResume: _handleAppResume,
+      onHide: _handleAppHidden,
+      onPause: _handleAppPaused,
     );
+  }
+
+  void _handleAppHidden() {
+    PaintingBinding.instance.imageCache.clearLiveImages();
+  }
+
+  void _handleAppPaused() {
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    super.didHaveMemoryPressure();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
   }
 
   void _handleAppResume() {
@@ -64,6 +87,7 @@ class _MyAppState extends State<MyApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _lifecycleListener.dispose();
     super.dispose();
   }

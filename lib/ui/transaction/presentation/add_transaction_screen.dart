@@ -1885,6 +1885,12 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                       file,
                       width: AppDimens.dimen45,
                       height: AppDimens.dimen45,
+                      cacheWidth: (AppDimens.dimen45 *
+                              MediaQuery.devicePixelRatioOf(context))
+                          .round(),
+                      cacheHeight: (AppDimens.dimen45 *
+                              MediaQuery.devicePixelRatioOf(context))
+                          .round(),
                       fit: BoxFit.cover,
                     )
                   : Container(

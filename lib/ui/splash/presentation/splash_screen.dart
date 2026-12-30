@@ -93,6 +93,11 @@ class _SplashScreenState extends State<SplashScreen> {
                         'assets/images/AppIcons/appstore.png',
                         width: 72,
                         height: 72,
+                        cacheWidth: (72 * MediaQuery.devicePixelRatioOf(context))
+                            .round(),
+                        cacheHeight:
+                            (72 * MediaQuery.devicePixelRatioOf(context))
+                                .round(),
                         fit: BoxFit.cover,
                         errorBuilder: (context, error, stackTrace) {
                           return Container(
@@ -173,6 +178,9 @@ class _SplashScreenState extends State<SplashScreen> {
                   child: Center(
                     child: Image.asset(
                       'assets/images/splash_logo.png',
+                      cacheWidth:
+                          (320 * MediaQuery.devicePixelRatioOf(context))
+                              .round(),
                       fit: BoxFit.contain,
                       errorBuilder: (context, error, stackTrace) {
                         return Container(
@@ -226,6 +234,9 @@ class _SplashScreenState extends State<SplashScreen> {
                           'assets/images/nexora_lab_icon.png',
                           width: 18,
                           height: 18,
+                          cacheWidth:
+                              (18 * MediaQuery.devicePixelRatioOf(context))
+                                  .round(),
                           fit: BoxFit.contain,
                         ),
                         const SizedBox(width: 4),

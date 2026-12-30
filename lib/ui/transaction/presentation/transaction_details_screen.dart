@@ -416,6 +416,12 @@ class _TransactionDetailsScreenState extends State<TransactionDetailsScreen> {
                                   File(tx.receiptImagePath!),
                                   width: AppDimens.dimen40,
                                   height: AppDimens.dimen40,
+                                  cacheWidth: (AppDimens.dimen40 *
+                                          MediaQuery.devicePixelRatioOf(context))
+                                      .round(),
+                                  cacheHeight: (AppDimens.dimen40 *
+                                          MediaQuery.devicePixelRatioOf(context))
+                                      .round(),
                                   fit: BoxFit.cover,
                                 ),
                               ),

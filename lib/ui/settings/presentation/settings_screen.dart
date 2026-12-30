@@ -807,6 +807,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           'assets/images/nexora_lab_icon.png',
                           width: 20,
                           height: 20,
+                          cacheWidth:
+                              (20 * MediaQuery.devicePixelRatioOf(context))
+                                  .round(),
                           fit: BoxFit.contain,
                         ),
                         const SizedBox(width: 5),

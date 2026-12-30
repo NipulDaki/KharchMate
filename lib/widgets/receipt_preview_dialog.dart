@@ -53,7 +53,11 @@ Future<void> showReceiptPreviewDialog(
                 bottom: Radius.circular(16),
               ),
               child: InteractiveViewer(
-                child: Image.file(file, fit: BoxFit.contain),
+                child: Image.file(
+                  file,
+                  fit: BoxFit.contain,
+                  cacheWidth: 1600,
+                ),
               ),
             ),
           ),

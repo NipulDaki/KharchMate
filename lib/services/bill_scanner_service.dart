@@ -80,7 +80,7 @@ class BillScannerService {
 
     try {
       var pageIndex = 0;
-      await for (final raster in Printing.raster(bytes, dpi: 200)) {
+      await for (final raster in Printing.raster(bytes, dpi: 150)) {
         if (pageIndex >= 2) break;
         final pngBytes = await raster.toPng();
         final pagePath = p.join(
