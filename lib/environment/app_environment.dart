@@ -105,7 +105,7 @@ class AppConfig {
   static const String prodAndroidRewardedId =
       'ca-app-pub-9185976312211555/7141674098';
   static const String prodAndroidAppOpenId =
-      'ca-app-pub-9185976312211555/5661785479';
+      'ca-app-pub-9185976312211555/5114465844';
 
   static const String prodIosBannerId =
       'ca-app-pub-9185976312211555/2078628683';
